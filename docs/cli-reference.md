@@ -668,7 +668,8 @@ sent message reaches the archive on the next Beeper sync.
 ## link-attachment
 
 Link an attachment to a copy of its media held in another system, such as a
-photo library. Requires API schema 5.122.1 or newer. The Web UI shows the
+photo library. Requires API schema 5.122.1 or newer. The command is meant for
+media matchers and is not listed in `msgvault --help`. The Web UI shows the
 thumbnail in the message and opens the URL in a new tab.
 
 ```bash

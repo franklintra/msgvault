@@ -37,7 +37,10 @@ thumbnail in the message and opens the URL when it is clicked.
 --thumbnail takes a JPEG, PNG, GIF or WebP file; msgvault stores it as a JPEG of
 at most 400 pixels and 40 KiB. Without --thumbnail the current thumbnail stays.
 Linking again replaces the URL.`,
-		Args: cobra.ExactArgs(1),
+		// Media matchers call this command; root help has no room left in its
+		// size budget, so it is listed in docs/cli-reference.md instead.
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := strconv.ParseInt(args[0], 10, 64)
 			if err != nil || id <= 0 {
