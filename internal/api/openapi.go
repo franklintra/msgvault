@@ -512,7 +512,8 @@ import (
 // 5.120.0 adds structured To, Cc, and Bcc recipients to message summaries and details.
 // 5.121.0 shows field labels and recorded values for person merge review candidates.
 // 5.122.0 lets Explore entry pages change size between requests and return up to 5,000 rows.
-const APISchemaVersion = "5.122.0"
+// 5.122.1 adds attachment media kinds and states, external links with thumbnails, and attachment.link grants (fork deploy only).
+const APISchemaVersion = "5.122.1"
 
 // OpenAPIDocument builds the API schema from the same Huma route registration
 // used by the daemon. It binds no socket and needs no database.

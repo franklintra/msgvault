@@ -155,7 +155,7 @@ func runMatrixSync(
 				var bridgeErr error
 				bridgeSummary, bridgeErr = matrixsource.ImportWhatsAppBridge(ctx, s, runtime, bridge, matrixsource.WhatsAppBridgeOptions{
 					UserID: current.Identifier, Full: full, Progress: progress, Rooms: cfg.Matrix.Rooms, ExcludeRooms: cfg.Matrix.ExcludeRooms,
-					NoMedia: noMedia, AttachmentsDir: cfg.AttachmentsDir(), MediaPolicy: cfg.Matrix.MediaPolicy(current.Identifier), MediaMutation: mediaMutation,
+					NoMedia: noMedia, AttachmentsDir: cfg.AttachmentsDir(), MediaPolicy: cfg.Matrix.WhatsAppBridgeMediaPolicy(current.Identifier), MediaMutation: mediaMutation,
 				})
 				importErr = errors.Join(importErr, bridgeErr)
 			}
@@ -177,9 +177,9 @@ func runMatrixSync(
 		_, _ = fmt.Fprintf(out, "Matrix %s: %d rooms, %d messages, %d media downloaded this sync, outstanding: %d media pending, %d media failed, %d encrypted placeholders, %d messages recovered, %d unsupported events skipped\n",
 			source.Identifier, summary.RoomsProcessed, summary.MessagesProcessed, summary.AttachmentsDownloaded, summary.AttachmentsPending, summary.AttachmentsFailed, summary.PendingEncrypted, summary.Recovered, summary.EventsSkipped)
 		if bridgeSummary != nil {
-			_, _ = fmt.Fprintf(out, "WhatsApp bridge %s: %d logins (%d busy), %d messages, %d added, %d updated, %d deleted, outstanding: %d media pending, %d media failed\n",
+			_, _ = fmt.Fprintf(out, "WhatsApp bridge %s: %d logins (%d busy), %d messages, %d added, %d updated, %d deleted, %d media downloaded, outstanding: %d media pending, %d media failed\n",
 				source.Identifier, bridgeSummary.Logins, bridgeSummary.LoginsBusy, bridgeSummary.MessagesProcessed,
-				bridgeSummary.MessagesAdded, bridgeSummary.MessagesUpdated, bridgeSummary.MessagesDeleted, bridgeSummary.AttachmentsPending, bridgeSummary.AttachmentsFailed)
+				bridgeSummary.MessagesAdded, bridgeSummary.MessagesUpdated, bridgeSummary.MessagesDeleted, bridgeSummary.AttachmentsDownloaded, bridgeSummary.AttachmentsPending, bridgeSummary.AttachmentsFailed)
 			if bridgeSummary.ErrorsCount > 0 {
 				_, _ = fmt.Fprintf(out, "  %d WhatsApp bridge events could not be fetched or decrypted; run sync-matrix --full to retry edits of older messages\n", bridgeSummary.ErrorsCount)
 			}

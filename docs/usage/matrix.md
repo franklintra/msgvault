@@ -226,8 +226,16 @@ source that `import-whatsapp --phone` uses for that number:
 - Senders resolve to phone numbers through the bridge's LID map and carry
   `whatsapp` identifiers. A contact name from the linked phone only fills a
   blank display name.
-- Media messages retain their label, caption, and attachments, subject to the
-  `[matrix]` media settings.
+- Media messages are stored as a label and caption (for example
+  `[image] caption`) plus one attachment row with the media type
+  (`image`, `video`, `gif`, `audio`, `voice_note`, `document` or `sticker`),
+  file name, MIME type, size and dimensions. The bridge re-uploads media to
+  the homeserver, so msgvault downloads it from there. Only the types in
+  `whatsapp_bridge_media_types` (documents by default) are downloaded, up to
+  `whatsapp_bridge_max_media_mb` (50 MiB by default); the other rows stay as
+  placeholders with `attachment_state = skipped`. A file the homeserver no
+  longer has (404 or 410) ends as `unavailable` and is not retried. See
+  [Linking media held elsewhere](#linking-media-held-elsewhere).
 - Reactions are imported from the bridge.
 - Edits from the original sender replace the body; replies link to the
   message they quote.
@@ -240,6 +248,27 @@ Room inclusion and exclusion settings apply to bridge portals too. Newly include
 Encrypted bridge events use the Matrix key backup. Missing keys and events refused with 403 or 404 are counted in the sync summary; an unavailable key backup fails the bridge sync. Later syncs retry messages that aren't yet archived. A refused or undecryptable edit of an archived message older than seven days requires `sync-matrix --full`.
 
 msgvault opens the bridge database read-only. Each run imports new history and rechecks archived messages from seven days before the last successful run. `sync-matrix --full` revisits everything. Deletions, edits, and reaction changes on older messages require `--full`. The bridge only knows messages from the moment a number was linked (or what its history sync delivered), so keep an earlier WhatsApp Desktop import for older history.
+
+A later sync also downloads the types you add to `whatsapp_bridge_media_types`,
+as long as the message already has its media row; `--full` adds missing rows.
+
+### Linking media held elsewhere
+
+A photo or video that msgvault keeps only as a placeholder can point to a
+copy in another system, such as a photo library. Link it with the CLI or the
+API; the Web UI then shows the thumbnail and opens the URL in a new tab.
+
+```bash
+msgvault link-attachment 1234 --url https://photos.example.org/photos/<asset> \
+  --provider immich --external-id <asset> --thumbnail thumb.jpg
+```
+
+`PUT /api/v1/attachments/{id}/external-link` takes
+`{"url", "provider", "external_id", "thumbnail"}` (`thumbnail` is a base64
+JPEG, PNG, GIF or WebP image, stored as a JPEG of at most 400 pixels and
+40 KiB). It needs owner credentials or an agent token with the
+`attachment.link` permission on the attachment's source. A later sync keeps
+the link.
 
 ## Current limits
 

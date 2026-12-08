@@ -54,6 +54,17 @@ func (s *Store) ListMatrixRetryableAttachmentMessagesContext(ctx context.Context
 	}
 	var where string
 	args := []any{sourceID, "matrix:%"}
+	if policy.MediaTypes != nil {
+		// Rows skipped for a type the policy still refuses stay as they are.
+		if len(policy.MediaTypes) == 0 {
+			where += " AND COALESCE(a.attachment_state, '') <> 'skipped'"
+		} else {
+			where += " AND (COALESCE(a.attachment_state, '') <> 'skipped' OR COALESCE(a.media_type, '') IN (?" + strings.Repeat(", ?", len(policy.MediaTypes)-1) + "))"
+			for _, mediaType := range policy.MediaTypes {
+				args = append(args, mediaType)
+			}
+		}
+	}
 	if policy.DisabledReason != "" || policy.Scope == attachmentpolicy.ScopeNone {
 		where += " AND COALESCE(a.attachment_state, '') <> 'skipped'"
 	} else {

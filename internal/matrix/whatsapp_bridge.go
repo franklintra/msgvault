@@ -391,6 +391,8 @@ type WhatsAppBridgeSummary struct {
 	ErrorsCount        int64
 	AttachmentsPending int64
 	AttachmentsFailed  int64
+	// AttachmentsDownloaded counts media files stored this run.
+	AttachmentsDownloaded int64
 }
 
 type whatsAppBridgeImporter struct {
@@ -408,6 +410,7 @@ type whatsAppBridgeImporter struct {
 	decryptErr error
 	media      *Importer
 	mediaOpts  ImportOptions
+	mediaSum   *ImportSummary
 	rosters    map[id.RoomID]int
 }
 
@@ -486,6 +489,7 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 	}
 	scoped := s.ScopedToSync(source.ID, syncID)
 	sum := &WhatsAppBridgeSummary{}
+	mediaSum := &ImportSummary{}
 	checkpoint := func() *store.Checkpoint {
 		return &store.Checkpoint{
 			MessagesProcessed: sum.MessagesProcessed, MessagesAdded: sum.MessagesAdded,
@@ -499,6 +503,7 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 		total.MessagesSkipped += sum.MessagesSkipped
 		total.MessagesDeleted += sum.MessagesDeleted
 		total.ErrorsCount += sum.ErrorsCount
+		total.AttachmentsDownloaded += mediaSum.AttachmentsDownloaded
 		if err != nil {
 			// Recount before failing the sync, including after cancellation.
 			if recountErr := scoped.RecomputeConversationStatsContext(context.WithoutCancel(ctx), source.ID); recountErr != nil {
@@ -514,9 +519,13 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 	imp := &whatsAppBridgeImporter{
 		store: scoped, client: runtime.Client, runtime: runtime, bridge: bridge, snap: snap, login: login,
 		sourceID: source.ID, selfID: selfID, people: map[string]int64{login.Phone: selfID},
-		convs: map[string]int64{}, sum: sum,
+		convs: map[string]int64{}, sum: sum, mediaSum: mediaSum,
 		media: NewImporter(scoped, runtime), rosters: map[id.RoomID]int{},
-		mediaOpts: ImportOptions{NoMedia: opts.NoMedia, AttachmentsDir: opts.AttachmentsDir, MediaPolicy: opts.MediaPolicy, MediaMutation: opts.MediaMutation, Full: opts.Full},
+		mediaOpts: ImportOptions{
+			NoMedia: opts.NoMedia, AttachmentsDir: opts.AttachmentsDir, MediaPolicy: opts.MediaPolicy,
+			MediaMutation: opts.MediaMutation, Full: opts.Full,
+			MediaDetails: whatsAppMediaDetails, MissingMediaUnavailable: true,
+		},
 	}
 	messages, stored, err := bridgeMessagesToRevisit(ctx, scoped, source.ID, messages, since)
 	if err != nil {
@@ -559,7 +568,7 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 // does, so it works after the bridge forgets the message or the event is redacted.
 func (imp *whatsAppBridgeImporter) retryArchivedMedia(ctx context.Context) error {
 	for after := int64(0); ; {
-		items, err := imp.store.ListMatrixRetryableAttachmentMessagesContext(ctx, imp.sourceID, after, 100, attachmentpolicy.Policy{})
+		items, err := imp.store.ListMatrixRetryableAttachmentMessagesContext(ctx, imp.sourceID, after, 100, attachmentpolicy.Policy{MediaTypes: imp.mediaOpts.MediaPolicy.MediaTypes})
 		if err != nil || len(items) == 0 {
 			return err
 		}
@@ -597,7 +606,7 @@ func (imp *whatsAppBridgeImporter) retryArchivedMedia(ctx context.Context) error
 				return err
 			}
 			if retry {
-				if err := imp.media.applyMedia(ctx, item.MessageID, content, raw.Event.Type, conversation, imp.mediaOpts, &ImportSummary{}); err != nil {
+				if err := imp.media.applyMedia(ctx, item.MessageID, content, raw.Event.Type, conversation, imp.mediaOpts, imp.mediaSum); err != nil {
 					return err
 				}
 			}
@@ -805,7 +814,7 @@ func (imp *whatsAppBridgeImporter) prepareExtras(ctx context.Context, msg bridge
 		return nil, err
 	}
 	return func(messageID int64) error {
-		if err := imp.media.applyMedia(ctx, messageID, content, evt.Type, conversation, imp.mediaOpts, &ImportSummary{}); err != nil {
+		if err := imp.media.applyMedia(ctx, messageID, content, evt.Type, conversation, imp.mediaOpts, imp.mediaSum); err != nil {
 			return err
 		}
 		return imp.replaceReactions(ctx, messageID, reactions)

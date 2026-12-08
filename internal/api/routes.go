@@ -604,6 +604,7 @@ func registerHumaRoutes(api huma.API, apiV1 huma.API) {
 	registerAPIV1RawHumaJSONRouteWithErrors[TelegramChatsResponse](apiV1, "refreshTelegramChats", http.MethodPost, strings.TrimPrefix(telegramChatsRefreshPath, "/api/v1"), "List the chats of Telegram accounts from Telegram", withServer((*Server).handleRefreshTelegramChats), http.StatusServiceUnavailable)
 	registerAPIV1RawHumaJSONRoute[ConversationResponse](apiV1, "getConversation", http.MethodGet, "/conversations/{id}", "Get a bounded containing conversation", withServer((*Server).handleGetConversation))
 	registerAPIV1RawHumaJSONRoute[AttachmentInfo](apiV1, "getAttachment", http.MethodGet, "/attachments/{id}", "Get attachment metadata", withServer((*Server).handleGetAttachment))
+	registerAttachmentLinkRoutes(apiV1)
 	registerAPIV1RawHumaBinaryRoute(
 		apiV1,
 		"getFileContent",
