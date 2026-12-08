@@ -38,7 +38,7 @@ func (c *Client) LinkAttachmentExternal(ctx context.Context, id int64, link Atta
 	}
 	resp, err := CLIResponseWithStatuses(c, []int{200}, func(client *apiclient.Client) (*generated.LinkAttachmentExternalResp, error) {
 		return client.LinkAttachmentExternalWithResponse(ctx, &generated.LinkAttachmentExternalRequestOptions{
-			PathParams: &generated.LinkAttachmentExternalPath{ID: int(id)},
+			PathParams: &generated.LinkAttachmentExternalPath{ID: id},
 			Body:       body,
 		})
 	})

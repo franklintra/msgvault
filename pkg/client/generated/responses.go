@@ -77,6 +77,36 @@ type GetAttachmentResponse = AttachmentInfo
 
 type GetAttachmentErrorResponse = ErrorResponse
 
+type LinkAttachmentExternalResponse = AttachmentExternalLinkResponse
+
+type LinkAttachmentExternalErrorResponse = ErrorResponse
+
+type LinkAttachmentExternalErrorResponseJSON = ErrorResponse
+
+type LinkAttachmentExternalErrorResponseJSON403 = ErrorResponse
+
+type LinkAttachmentExternalErrorResponseJSON404 = ErrorResponse
+
+type LinkAttachmentExternalErrorResponseJSON422 = ErrorResponse
+
+type LinkAttachmentExternalErrorResponseJSON503 = ErrorResponse
+
+type LinkAttachmentExternalErrorResponseJSONDefault = ErrorResponse
+
+type GetAttachmentThumbnailResponse = []byte
+
+type GetAttachmentThumbnailErrorResponse = ErrorResponse
+
+type GetAttachmentThumbnailErrorResponseJSON = ErrorResponse
+
+type GetAttachmentThumbnailErrorResponseJSON404 = ErrorResponse
+
+type GetAttachmentThumbnailErrorResponseJSON500 = ErrorResponse
+
+type GetAttachmentThumbnailErrorResponseJSON503 = ErrorResponse
+
+type GetAttachmentThumbnailErrorResponseJSONDefault = ErrorResponse
+
 type ListAttributeDefinitionsResponse = AttributeDefinitionsResponse
 
 type ListAttributeDefinitionsErrorResponse = ErrorResponse
@@ -4427,6 +4457,32 @@ type GetAttachmentResp struct {
 	StatusCode   int
 	JSON200      *GetAttachmentResponse
 	JSONDefault  *GetAttachmentErrorResponse
+}
+
+type LinkAttachmentExternalResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *LinkAttachmentExternalResponse
+	JSON400      *LinkAttachmentExternalErrorResponse
+	JSON401      *LinkAttachmentExternalErrorResponseJSON
+	JSON403      *LinkAttachmentExternalErrorResponseJSON403
+	JSON404      *LinkAttachmentExternalErrorResponseJSON404
+	JSON422      *LinkAttachmentExternalErrorResponseJSON422
+	JSON503      *LinkAttachmentExternalErrorResponseJSON503
+	JSONDefault  *LinkAttachmentExternalErrorResponseJSONDefault
+}
+
+type GetAttachmentThumbnailResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON400      *GetAttachmentThumbnailErrorResponse
+	JSON401      *GetAttachmentThumbnailErrorResponseJSON
+	JSON404      *GetAttachmentThumbnailErrorResponseJSON404
+	JSON500      *GetAttachmentThumbnailErrorResponseJSON500
+	JSON503      *GetAttachmentThumbnailErrorResponseJSON503
+	JSONDefault  *GetAttachmentThumbnailErrorResponseJSONDefault
 }
 
 type ListAttributeDefinitionsResp struct {

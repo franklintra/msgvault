@@ -6,10 +6,18 @@ import type { DocbankAttachmentRef } from "./docbankAttachmentRef";
 export interface AttachmentInfo {
   content_hash?: string;
   docbank?: DocbankAttachmentRef[];
+  /** Opens a linked copy of the media in another system */
+  external_url?: string;
   filename: string;
+  /** A thumbnail is available at /api/v1/attachments/{id}/thumbnail */
+  has_thumbnail?: boolean;
   id: number;
+  /** Media kind from the importer, such as image, video, voice_note or document */
+  media_type?: string;
   mime_type: string;
   size_bytes: number;
+  /** Download outcome: pending, stored, skipped, failed or unavailable */
+  state?: string;
   url?: string;
   [key: string]: unknown;
 }
