@@ -198,6 +198,11 @@ func apiAttachmentsFromGenerated(attachments []generated.AttachmentInfo) []store
 			ContentHash: stringValue(a.ContentHash),
 			Docbank:     docbankRefsFromGenerated(a.Docbank),
 			URL:         stringValue(a.URL),
+			MediaType:   stringValue(a.MediaType),
+			State:       stringValue(a.State),
+			ExternalURL: stringValue(a.ExternalURL),
+			// HasThumbnail is absent from daemons older than API schema 5.3.0.
+			HasThumbnail: boolValue(a.HasThumbnail),
 		}
 	}
 	return out

@@ -59,7 +59,6 @@ func (s *Server) registerAttachmentLinkRoutes(api huma.API) {
 		"Link an attachment to a copy held in another system")
 	op.Description = "Records the URL that opens a copy of the attachment's media elsewhere, such as a photo library, " +
 		"and an optional thumbnail. Owner credentials or an agent grant with attachment.link on the attachment's source are required."
-	op.Parameters = []*huma.Param{param("id", "path", huma.TypeInteger, "Attachment ID", true)}
 	op.RequestBody = jsonRequestBodyFor[AttachmentExternalLinkRequest](api)
 	op.Responses = jsonResponsesFor[AttachmentExternalLinkResponse](api)
 	addErrorResponses(api, op.Responses, http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,

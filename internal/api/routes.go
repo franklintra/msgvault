@@ -999,7 +999,7 @@ func rawRouteParameters(operationID string) []*huma.Param {
 			"Filter manifests by status (pending, in_progress, completed, failed, cancelled)", false)}
 	case "getDeletion", "cancelDeletion":
 		return []*huma.Param{pathStringParam("id", "Deletion manifest ID")}
-	case "getAttachment":
+	case "getAttachment", "getAttachmentThumbnail", "linkAttachmentExternal":
 		return []*huma.Param{pathIntegerParam("Attachment ID")}
 	case "getFile", "getFileContent":
 		return []*huma.Param{pathIntegerParam("File attachment ID")}

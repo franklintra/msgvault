@@ -592,13 +592,17 @@ func queryAttachmentFromGenerated(att *generated.AttachmentInfo) *query.Attachme
 		return nil
 	}
 	return &query.AttachmentInfo{
-		ID:          att.ID,
-		Filename:    att.Filename,
-		MimeType:    att.MimeType,
-		Size:        att.SizeBytes,
-		ContentHash: stringValue(att.ContentHash),
-		Docbank:     docbankRefsFromGenerated(att.Docbank),
-		URL:         stringValue(att.URL),
+		ID:           att.ID,
+		Filename:     att.Filename,
+		MimeType:     att.MimeType,
+		Size:         att.SizeBytes,
+		ContentHash:  stringValue(att.ContentHash),
+		Docbank:      docbankRefsFromGenerated(att.Docbank),
+		URL:          stringValue(att.URL),
+		MediaType:    stringValue(att.MediaType),
+		State:        stringValue(att.State),
+		ExternalURL:  stringValue(att.ExternalURL),
+		HasThumbnail: boolValue(att.HasThumbnail),
 	}
 }
 
@@ -853,13 +857,17 @@ func queryDetailFromAPIMessage(msg *store.APIMessage) *query.MessageDetail {
 	}
 	for _, att := range msg.Attachments {
 		detail.Attachments = append(detail.Attachments, query.AttachmentInfo{
-			ID:          att.ID,
-			Filename:    att.Filename,
-			MimeType:    att.MimeType,
-			Size:        att.Size,
-			ContentHash: att.ContentHash,
-			Docbank:     att.Docbank,
-			URL:         att.URL,
+			ID:           att.ID,
+			Filename:     att.Filename,
+			MimeType:     att.MimeType,
+			Size:         att.Size,
+			ContentHash:  att.ContentHash,
+			Docbank:      att.Docbank,
+			URL:          att.URL,
+			MediaType:    att.MediaType,
+			State:        att.State,
+			ExternalURL:  att.ExternalURL,
+			HasThumbnail: att.HasThumbnail,
 		})
 	}
 	if len(detail.Attachments) > 0 {
