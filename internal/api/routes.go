@@ -1103,7 +1103,7 @@ func rawRouteParameters(operationID string) []*huma.Param {
 		return []*huma.Param{pathStringParam("id", "CLI run ID")}
 	case "getDeletion", "cancelDeletion":
 		return []*huma.Param{pathStringParam("id", "Deletion manifest ID")}
-	case "getAttachment":
+	case "getAttachment", "getAttachmentThumbnail", "linkAttachmentExternal":
 		return []*huma.Param{pathIntegerParam("Attachment ID")}
 	case "getFile", "getFileContent":
 		return []*huma.Param{pathIntegerParam("File attachment ID")}
