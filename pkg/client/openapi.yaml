@@ -517,6 +517,47 @@ components:
       required:
         - text
       type: object
+    AttachmentExternalLinkRequest:
+      additionalProperties: false
+      properties:
+        external_id:
+          description: The copy's ID in that system, at most 256 characters
+          type: string
+        provider:
+          description: Lowercase name of the system that holds the copy, such as immich (letters, digits, dot, dash, underscore; at most 64)
+          type: string
+        thumbnail:
+          description: Optional JPEG, PNG, GIF or WebP image, base64-encoded. msgvault stores it as a JPEG of at most 400 pixels and 40 KiB. Omit it to keep the current thumbnail.
+          format: base64
+          type: string
+        url:
+          description: HTTP or HTTPS address that opens the copy, at most 2048 characters
+          type: string
+      required:
+        - url
+      type: object
+    AttachmentExternalLinkResponse:
+      properties:
+        attachment_id:
+          format: int64
+          type: integer
+        external_id:
+          type: string
+        linked_at:
+          format: date-time
+          type: string
+        provider:
+          type: string
+        thumbnail_hash:
+          description: SHA-256 of the stored thumbnail JPEG
+          type: string
+        url:
+          type: string
+      required:
+        - attachment_id
+        - url
+        - linked_at
+      type: object
     AttachmentInfo:
       properties:
         content_hash:
@@ -525,16 +566,28 @@ components:
           items:
             $ref: "#/components/schemas/DocbankAttachmentRef"
           type: array
+        external_url:
+          description: Opens a linked copy of the media in another system
+          type: string
         filename:
           type: string
+        has_thumbnail:
+          description: A thumbnail is available at /api/v1/attachments/{id}/thumbnail
+          type: boolean
         id:
           format: int64
           type: integer
+        media_type:
+          description: Media kind from the importer, such as image, video, voice_note or document
+          type: string
         mime_type:
           type: string
         size_bytes:
           format: int64
           type: integer
+        state:
+          description: "Download outcome: pending, stored, skipped, failed or unavailable"
+          type: string
         url:
           type: string
       required:
@@ -16906,7 +16959,7 @@ components:
       type: apiKey
 info:
   title: msgvault API
-  version: 5.2.0
+  version: 5.3.0
 openapi: 3.0.3
 paths:
   /api/daemon/identity:
@@ -17495,6 +17548,139 @@ paths:
       security:
         - apiKey: []
       summary: Get attachment metadata
+      tags:
+        - API
+  /api/v1/attachments/{id}/external-link:
+    put:
+      description: Records the URL that opens a copy of the attachment's media elsewhere, such as a photo library, and an optional thumbnail. Owner credentials or an agent grant with attachment.link on the attachment's source are required.
+      operationId: linkAttachmentExternal
+      parameters:
+        - description: Attachment ID
+          in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttachmentExternalLinkRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentExternalLinkResponse"
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+      security:
+        - apiKey: []
+      summary: Link an attachment to a copy held in another system
+      tags:
+        - API
+  /api/v1/attachments/{id}/thumbnail:
+    get:
+      operationId: getAttachmentThumbnail
+      parameters:
+        - description: Attachment ID
+          in: path
+          name: id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            image/jpeg:
+              schema:
+                format: binary
+                type: string
+                x-contentMediaType: application/octet-stream
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+          description: Error
+      security:
+        - apiKey: []
+      summary: Download an attachment's stored thumbnail
       tags:
         - API
   /api/v1/attribute-definitions:

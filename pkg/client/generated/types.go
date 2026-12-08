@@ -483,14 +483,59 @@ func (a AppendPersonNoteRequest) Validate() error {
 	return errors
 }
 
+type AttachmentExternalLinkRequest struct {
+	// ExternalID The copy's ID in that system, at most 256 characters
+	ExternalID *string `json:"external_id,omitzero"`
+
+	// Provider Lowercase name of the system that holds the copy, such as immich (letters, digits, dot, dash, underscore; at most 64)
+	Provider *string `json:"provider,omitzero"`
+
+	// Thumbnail Optional JPEG, PNG, GIF or WebP image, base64-encoded. msgvault stores it as a JPEG of at most 400 pixels and 40 KiB. Omit it to keep the current thumbnail.
+	Thumbnail *string `json:"thumbnail,omitzero"`
+
+	// URL HTTP or HTTPS address that opens the copy, at most 2048 characters
+	URL string `json:"url" validate:"required"`
+}
+
+func (a AttachmentExternalLinkRequest) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(a))
+}
+
+type AttachmentExternalLinkResponse struct {
+	AttachmentID int64     `json:"attachment_id"`
+	ExternalID   *string   `json:"external_id,omitzero"`
+	LinkedAt     time.Time `json:"linked_at" validate:"required"`
+	Provider     *string   `json:"provider,omitzero"`
+
+	// ThumbnailHash SHA-256 of the stored thumbnail JPEG
+	ThumbnailHash *string `json:"thumbnail_hash,omitzero"`
+	URL           string  `json:"url" validate:"required"`
+}
+
+func (a AttachmentExternalLinkResponse) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(a))
+}
+
 type AttachmentInfo struct {
 	ContentHash *string                `json:"content_hash,omitzero"`
 	Docbank     []DocbankAttachmentRef `json:"docbank,omitempty"`
-	Filename    string                 `json:"filename" validate:"required"`
-	ID          int64                  `json:"id"`
-	MimeType    string                 `json:"mime_type" validate:"required"`
-	SizeBytes   int64                  `json:"size_bytes"`
-	URL         *string                `json:"url,omitzero"`
+
+	// ExternalURL Opens a linked copy of the media in another system
+	ExternalURL *string `json:"external_url,omitzero"`
+	Filename    string  `json:"filename" validate:"required"`
+
+	// HasThumbnail A thumbnail is available at /api/v1/attachments/{id}/thumbnail
+	HasThumbnail *bool `json:"has_thumbnail,omitempty"`
+	ID           int64 `json:"id"`
+
+	// MediaType Media kind from the importer, such as image, video, voice_note or document
+	MediaType *string `json:"media_type,omitzero"`
+	MimeType  string  `json:"mime_type" validate:"required"`
+	SizeBytes int64   `json:"size_bytes"`
+
+	// State Download outcome: pending, stored, skipped, failed or unavailable
+	State *string `json:"state,omitzero"`
+	URL   *string `json:"url,omitzero"`
 }
 
 func (a AttachmentInfo) Validate() error {

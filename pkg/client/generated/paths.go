@@ -29,6 +29,16 @@ type GetAttachmentPath struct {
 	ID int64 `json:"id"`
 }
 
+type LinkAttachmentExternalPath struct {
+	// ID Attachment ID
+	ID int64 `json:"id"`
+}
+
+type GetAttachmentThumbnailPath struct {
+	// ID Attachment ID
+	ID int64 `json:"id"`
+}
+
 type DeleteAttributeDefinitionPath struct {
 	// ID Attribute definition ID
 	ID int64 `json:"id"`

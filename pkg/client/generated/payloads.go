@@ -12,6 +12,8 @@ type AddAccountBody = AddAccountRequest
 
 type IssueAgentTokenBody = AgentTokenIssueRequest
 
+type LinkAttachmentExternalBody = AttachmentExternalLinkRequest
+
 type CreateAttributeDefinitionBody = CreateAttributeDefinitionRequest
 
 type PatchAttributeDefinitionBody = PatchAttributeDefinitionRequest
