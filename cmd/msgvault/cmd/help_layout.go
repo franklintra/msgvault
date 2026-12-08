@@ -117,6 +117,7 @@ var topLevelCommandGroups = map[string]string{
 	"list-deletions":          helpGroupDelete,
 	"list-domains":            helpGroupRead,
 	"list-folders":            helpGroupSources,
+	"link-attachment":         helpGroupWrite,
 	"list-labels":             helpGroupRead,
 	"list-senders":            helpGroupRead,
 	"loops":                   helpGroupRead,

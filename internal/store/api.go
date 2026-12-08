@@ -130,6 +130,25 @@ type APIAttachment struct {
 	Size        int64
 	ContentHash string
 	URL         string
+	// MediaType is the importer's media kind, such as image or document.
+	MediaType string
+	// State is the download outcome: pending, stored, skipped, failed or unavailable.
+	State string
+	// ExternalURL opens a linked copy of the media in another system.
+	ExternalURL string
+	// HasThumbnail reports a stored thumbnail for the attachment.
+	HasThumbnail bool
+}
+
+// attachmentPresentationColumns are the columns applyAttachmentPresentation reads.
+const attachmentPresentationColumns = `COALESCE(media_type, ''), COALESCE(attachment_state, ''),
+	COALESCE(CAST(attachment_metadata AS TEXT), ''), COALESCE(thumbnail_hash, '')`
+
+func applyAttachmentPresentation(att *APIAttachment, mediaType, state, metadata, thumbnailHash string) {
+	att.MediaType, att.State, att.HasThumbnail = mediaType, state, thumbnailHash != ""
+	if link := AttachmentExternalLinkFromMetadata(metadata); link != nil {
+		att.ExternalURL = link.URL
+	}
 }
 
 // ListMessages returns a paginated list of messages with batch-loaded
@@ -375,7 +394,7 @@ func (s *Store) GetMessageContext(ctx context.Context, id int64) (*APIMessage, e
 	}
 
 	// Get attachments
-	attRows, err := s.db.QueryContext(ctx, "SELECT id, COALESCE(filename, ''), COALESCE(mime_type, ''), COALESCE(size, 0), COALESCE(content_hash, ''), storage_path, COALESCE(source_attachment_id, '') FROM attachments WHERE message_id = ?", id)
+	attRows, err := s.db.QueryContext(ctx, "SELECT id, COALESCE(filename, ''), COALESCE(mime_type, ''), COALESCE(size, 0), COALESCE(content_hash, ''), storage_path, COALESCE(source_attachment_id, ''), "+attachmentPresentationColumns+" FROM attachments WHERE message_id = ?", id)
 	if err != nil {
 		return nil, fmt.Errorf("get attachments: %w", err)
 	}
@@ -383,13 +402,14 @@ func (s *Store) GetMessageContext(ctx context.Context, id int64) (*APIMessage, e
 	var hashes []string
 	for attRows.Next() {
 		var att APIAttachment
-		var storagePath, sourceAttachmentID string
+		var storagePath, sourceAttachmentID, mediaType, state, metadata, thumbnailHash string
 		if err := attRows.Scan(
 			&att.ID, &att.Filename, &att.MimeType, &att.Size, &att.ContentHash,
-			&storagePath, &sourceAttachmentID,
+			&storagePath, &sourceAttachmentID, &mediaType, &state, &metadata, &thumbnailHash,
 		); err != nil {
 			return nil, fmt.Errorf("scan attachment: %w", err)
 		}
+		applyAttachmentPresentation(&att, mediaType, state, metadata, thumbnailHash)
 		receiptHash := AttachmentReceiptHash(att.ContentHash, storagePath, sourceAttachmentID)
 		att.ContentHash = receiptHash
 		if IsURLStoragePath(storagePath) {

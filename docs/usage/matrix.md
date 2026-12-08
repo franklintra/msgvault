@@ -153,8 +153,15 @@ source that `import-whatsapp --phone` uses for that number:
   `whatsapp` identifiers. A contact name from the linked phone only fills a
   blank display name.
 - Media messages are stored as a label and caption (for example
-  `[image] caption`). The bridge import does not download media, so the
-  `[matrix]` media settings do not apply to these messages.
+  `[image] caption`) plus one attachment row with the media type
+  (`image`, `video`, `gif`, `audio`, `voice_note`, `document` or `sticker`),
+  file name, MIME type, size and dimensions. The bridge re-uploads media to
+  the homeserver, so msgvault downloads it from there. Only the types in
+  `whatsapp_bridge_media_types` (documents by default) are downloaded, up to
+  `whatsapp_bridge_max_media_mb` (50 MiB by default); the other rows stay as
+  placeholders with `attachment_state = skipped`. A file the homeserver no
+  longer has (404 or 410) ends as `unavailable` and is not retried. See
+  [Linking media held elsewhere](#linking-media-held-elsewhere).
 - Edits from the original sender replace the body; replies link to the
   message they quote.
 - The raw form (`raw_format = matrix_whatsapp_json`) holds the Matrix event,
@@ -166,6 +173,29 @@ imports everything the bridge has; later runs revisit the last seven days, and
 `sync-matrix --full` revisits everything. The bridge only knows messages from
 the moment a number was linked (or what its history sync delivered), so keep
 an earlier WhatsApp Desktop import for older history.
+
+The first run after an upgrade scans every archived bridged message once and
+adds the media rows from the stored raw events, then downloads what the
+policy keeps. A `--full` run scans again, which also downloads types added to
+`whatsapp_bridge_media_types` later.
+
+### Linking media held elsewhere
+
+A photo or video that msgvault keeps only as a placeholder can point to a
+copy in another system, such as a photo library. Link it with the CLI or the
+API; the Web UI then shows the thumbnail and opens the URL in a new tab.
+
+```bash
+msgvault link-attachment 1234 --url https://photos.example.org/photos/<asset> \
+  --provider immich --external-id <asset> --thumbnail thumb.jpg
+```
+
+`PUT /api/v1/attachments/{id}/external-link` takes
+`{"url", "provider", "external_id", "thumbnail"}` (`thumbnail` is a base64
+JPEG, PNG, GIF or WebP image, stored as a JPEG of at most 400 pixels and
+40 KiB). It needs owner credentials or an agent token with the
+`attachment.link` permission on the attachment's source. A later sync keeps
+the link.
 
 ## Current limits
 

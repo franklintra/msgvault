@@ -12,6 +12,7 @@
   import IdentityAvatar from '../common/IdentityAvatar.svelte';
   import ContentFrame from './ContentFrame.svelte';
   import MessageRecordings from './MessageRecordings.svelte';
+  import MessageMedia from './MessageMedia.svelte';
 
   interface Props {
     message: ArchiveMessageDetail;
@@ -58,6 +59,9 @@
     typeof message.bodyHtml === 'string' && message.bodyHtml.trim() !== '' && !sanitizationFailed
   );
   const renderAsHTML = $derived(hasRenderableHTML && viewMode === 'html');
+  // Chat media carries a media kind; other attachments keep the file list.
+  const media = $derived(message.attachments.filter((attachment) => attachment.mediaType));
+  const files = $derived(message.attachments.filter((attachment) => !attachment.mediaType));
 
   function formatDate(value: string): string {
     const parsed = new Date(value);
@@ -123,9 +127,12 @@
       {#if message.messageType === 'meeting_transcript'}<MeetingActions compact {client} request={{ scope: { message_ids: [message.id] }, limit: 200 }} {onOpenMeeting} />{/if}
       <MessageTasks {client} messageId={message.id} title={message.subject} email={isEmailMessageType(message.messageType ?? '')} refresh={tasksRefresh} showSetup={showTaskSetup} onsettings={onOpenSettings} />
     {/if}
-    {#if message.attachments.length > 0}
+    {#if media.length > 0}
+      <MessageMedia attachments={media} />
+    {/if}
+    {#if files.length > 0}
       <ul class="attachments" aria-label="Attachments">
-        {#each message.attachments as attachment (attachment.id)}
+        {#each files as attachment (attachment.id)}
           <li>
             {#if attachment.stored}
               <a href={`/api/v1/files/${attachment.id}/content`} download={attachment.filename}>

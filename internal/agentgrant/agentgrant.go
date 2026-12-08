@@ -27,6 +27,9 @@ const (
 	PermissionCalendarEventRead Permission = "calendar.event.read"
 	PermissionCalendarWrite     Permission = "calendar.write"
 	PermissionCalendarInvite    Permission = "calendar.invite"
+	// PermissionAttachmentLink lets an agent link attachments of its sources
+	// to copies held in another system and upload their thumbnails.
+	PermissionAttachmentLink Permission = "attachment.link"
 )
 
 var knownPermissions = map[string]Permission{
@@ -42,6 +45,7 @@ var knownPermissions = map[string]Permission{
 	string(PermissionCalendarEventRead): PermissionCalendarEventRead,
 	string(PermissionCalendarWrite):     PermissionCalendarWrite,
 	string(PermissionCalendarInvite):    PermissionCalendarInvite,
+	string(PermissionAttachmentLink):    PermissionAttachmentLink,
 }
 
 func KnownPermission(s string) (Permission, bool) {

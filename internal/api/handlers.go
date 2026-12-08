@@ -366,17 +366,26 @@ type AttachmentInfo struct {
 	Size        int64                        `json:"size_bytes"`
 	ContentHash string                       `json:"content_hash,omitempty"`
 	URL         string                       `json:"url,omitempty"`
+	MediaType   string                       `json:"media_type,omitempty" doc:"Media kind from the importer, such as image, video, voice_note or document"`
+	State       string                       `json:"state,omitempty" doc:"Download outcome: pending, stored, skipped, failed or unavailable"`
+	ExternalURL string                       `json:"external_url,omitempty" doc:"Opens a linked copy of the media in another system"`
+	// HasThumbnail reports a thumbnail at GET /api/v1/attachments/{id}/thumbnail.
+	HasThumbnail bool `json:"has_thumbnail,omitempty" doc:"A thumbnail is available at /api/v1/attachments/{id}/thumbnail"`
 }
 
 func attachmentInfoFromStore(att store.APIAttachment) AttachmentInfo {
 	return AttachmentInfo{
-		ID:          att.ID,
-		Filename:    att.Filename,
-		MimeType:    att.MimeType,
-		Size:        att.Size,
-		ContentHash: att.ContentHash,
-		Docbank:     att.Docbank,
-		URL:         att.URL,
+		ID:           att.ID,
+		Filename:     att.Filename,
+		MimeType:     att.MimeType,
+		Size:         att.Size,
+		ContentHash:  att.ContentHash,
+		Docbank:      att.Docbank,
+		URL:          att.URL,
+		MediaType:    att.MediaType,
+		State:        att.State,
+		ExternalURL:  att.ExternalURL,
+		HasThumbnail: att.HasThumbnail,
 	}
 }
 
@@ -570,13 +579,17 @@ func messageDetailFromQuery(qMsg *query.MessageDetail) MessageDetail {
 	attachments := make([]AttachmentInfo, 0, len(qMsg.Attachments))
 	for _, att := range qMsg.Attachments {
 		attachments = append(attachments, AttachmentInfo{
-			ID:          att.ID,
-			Filename:    att.Filename,
-			MimeType:    att.MimeType,
-			Size:        att.Size,
-			ContentHash: att.ContentHash,
-			Docbank:     att.Docbank,
-			URL:         att.URL,
+			ID:           att.ID,
+			Filename:     att.Filename,
+			MimeType:     att.MimeType,
+			Size:         att.Size,
+			ContentHash:  att.ContentHash,
+			Docbank:      att.Docbank,
+			URL:          att.URL,
+			MediaType:    att.MediaType,
+			State:        att.State,
+			ExternalURL:  att.ExternalURL,
+			HasThumbnail: att.HasThumbnail,
 		})
 	}
 
