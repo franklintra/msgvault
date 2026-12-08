@@ -487,7 +487,8 @@ import (
 // 5.91.0 admits owner-only physical attachment verification through the CLI runner.
 // 5.92.0 admits source github sync through the generic CLI runner and adds GitHub schedule settings.
 // 5.93.0 adds the conversations presentation to explore requests and saved views, and counterpart_label to EntryRow.
-const APISchemaVersion = "5.93.0"
+// 5.94.0 adds attachment media kinds and states, external links with thumbnails, and attachment.link grants (fork deploy only).
+const APISchemaVersion = "5.94.0"
 
 // OpenAPIDocument builds the API schema from the same Huma route registration
 // used by the daemon. It binds no socket and needs no database.

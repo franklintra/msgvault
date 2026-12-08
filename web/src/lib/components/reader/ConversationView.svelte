@@ -421,7 +421,11 @@
         filename: attachment.filename,
         mimeType: attachment.mime_type,
         sizeBytes: attachment.size_bytes,
-        mediaType: mediaKind(attachment.mime_type),
+        // The server names the media kind of bridged chat media; other chats fall back to the MIME type.
+        mediaType: attachment.media_type || (isChatMessageType(message.message_type ?? '') ? mediaKind(attachment.mime_type) : undefined),
+        state: attachment.state,
+        externalUrl: attachment.external_url,
+        hasThumbnail: attachment.has_thumbnail,
       })),
     };
   }

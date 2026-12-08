@@ -54,6 +54,17 @@ func (s *Store) ListMatrixRetryableAttachmentMessagesContext(ctx context.Context
 	}
 	var where string
 	args := []any{sourceID, "matrix:%"}
+	if policy.MediaTypes != nil {
+		// Rows skipped for a type the policy still refuses stay as they are.
+		if len(policy.MediaTypes) == 0 {
+			where += " AND COALESCE(a.attachment_state, '') <> 'skipped'"
+		} else {
+			where += " AND (COALESCE(a.attachment_state, '') <> 'skipped' OR COALESCE(a.media_type, '') IN (?" + strings.Repeat(", ?", len(policy.MediaTypes)-1) + "))"
+			for _, mediaType := range policy.MediaTypes {
+				args = append(args, mediaType)
+			}
+		}
+	}
 	if policy.DisabledReason != "" || policy.Scope == attachmentpolicy.ScopeNone {
 		where += " AND COALESCE(a.attachment_state, '') <> 'skipped'"
 	} else {
@@ -155,4 +166,34 @@ func (s *Store) MatrixOutstandingMedia(ctx context.Context, sourceID int64, incl
 	args := append([]any{sourceID}, filterArgs...)
 	err = s.db.QueryRowContext(ctx, query.String(), args...).Scan(&pending, &failed)
 	return
+}
+
+// ListRawMessagesWithoutProviderAttachmentsContext pages a source's messages
+// archived with rawFormat that have no attachment row keyed with
+// providerPrefix, so an importer can derive their media from the raw payload.
+func (s *Store) ListRawMessagesWithoutProviderAttachmentsContext(ctx context.Context, sourceID int64, rawFormat, providerPrefix string, afterID int64, limit int) ([]PendingAttachmentMessage, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 500
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.conversation_id, m.source_message_id, c.source_conversation_id,
+		c.conversation_type, COALESCE(c.participant_count, 0)
+		FROM messages m JOIN conversations c ON c.id = m.conversation_id
+		WHERE m.source_id = ? AND m.id > ?
+		AND NOT EXISTS (SELECT 1 FROM source_merge_archive_only_messages am WHERE am.message_id = m.id)
+		AND EXISTS (SELECT 1 FROM message_raw r WHERE r.message_id = m.id AND r.raw_format = ?)
+		AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.source_attachment_id LIKE ?)
+		ORDER BY m.id LIMIT ?`, sourceID, afterID, rawFormat, providerPrefix+"%", limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var items []PendingAttachmentMessage
+	for rows.Next() {
+		var item PendingAttachmentMessage
+		if err := rows.Scan(&item.MessageID, &item.ConversationID, &item.SourceMessageID, &item.ChatID, &item.ConversationType, &item.ParticipantCount); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }

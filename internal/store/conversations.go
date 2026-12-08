@@ -473,11 +473,12 @@ func (s *Store) batchPopulateAttachments(ctx context.Context, messages []APIMess
 	}
 	rows, err := s.db.QueryContext(ctx, s.dialect.Rebind(fmt.Sprintf(`
 		SELECT message_id, id, COALESCE(filename, ''), COALESCE(mime_type, ''),
-			COALESCE(size, 0), COALESCE(content_hash, ''), COALESCE(storage_path, ''), COALESCE(source_attachment_id, '')
+			COALESCE(size, 0), COALESCE(content_hash, ''), COALESCE(storage_path, ''), COALESCE(source_attachment_id, ''),
+			%s
 		FROM attachments
 		WHERE message_id IN (%s)
 		ORDER BY message_id, id
-	`, strings.Join(placeholders, ","))), args...)
+	`, attachmentPresentationColumns, strings.Join(placeholders, ","))), args...)
 	if err != nil {
 		return fmt.Errorf("get conversation attachments: %w", err)
 	}
@@ -488,11 +489,13 @@ func (s *Store) batchPopulateAttachments(ctx context.Context, messages []APIMess
 		var messageID int64
 		var attachment APIAttachment
 		var storagePath sql.NullString
-		var sourceAttachmentID string
+		var sourceAttachmentID, mediaType, state, metadata, thumbnailHash string
 		if err := rows.Scan(&messageID, &attachment.ID, &attachment.Filename, &attachment.MimeType,
-			&attachment.Size, &attachment.ContentHash, &storagePath, &sourceAttachmentID); err != nil {
+			&attachment.Size, &attachment.ContentHash, &storagePath, &sourceAttachmentID,
+			&mediaType, &state, &metadata, &thumbnailHash); err != nil {
 			return fmt.Errorf("scan conversation attachment: %w", err)
 		}
+		applyAttachmentPresentation(&attachment, mediaType, state, metadata, thumbnailHash)
 		receiptHash := AttachmentReceiptHash(attachment.ContentHash, storagePath.String, sourceAttachmentID)
 		if IsURLStoragePath(storagePath.String) {
 			attachment.ContentHash = ""

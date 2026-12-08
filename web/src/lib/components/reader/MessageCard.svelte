@@ -16,6 +16,7 @@
   import { freshSnippet, splitReply } from './mail-thread';
   import MessageRecordings from './MessageRecordings.svelte';
   import RelatedCopies from './RelatedCopies.svelte';
+  import MessageMedia from './MessageMedia.svelte';
 
   interface Props {
     message: ArchiveMessageDetail;
@@ -78,6 +79,9 @@
     (message.recipientParticipants?.[0]?.display ?? message.recipients[0] ?? '').replace(/\s*<[^>]*>\s*$/, '').trim()
   );
   const otherRecipients = $derived(Math.max(0, (message.recipientParticipants?.length ?? message.recipients.length) - 1));
+  // Chat media carries a media kind; other attachments keep the file list.
+  const media = $derived(message.attachments.filter((attachment) => attachment.mediaType));
+  const files = $derived(message.attachments.filter((attachment) => !attachment.mediaType));
 </script>
 
 {#if expanded}
@@ -148,9 +152,12 @@
       {#if message.messageType === 'meeting_transcript'}<MeetingActions compact {client} request={{ scope: { message_ids: [message.id] }, limit: 200 }} {onOpenMeeting} />{/if}
       <MessageTasks {client} messageId={message.id} title={message.subject} email={isEmailMessageType(message.messageType ?? '')} refresh={tasksRefresh} showSetup={showTaskSetup} onsettings={onOpenSettings} />
     {/if}
-    {#if message.attachments.length > 0}
+    {#if media.length > 0}
+      <MessageMedia attachments={media} />
+    {/if}
+    {#if files.length > 0}
       <ul class="attachments" aria-label="Attachments">
-        {#each message.attachments as attachment (attachment.id)}
+        {#each files as attachment (attachment.id)}
           <li>
             {#if attachment.stored}
               <a href={`/api/v1/files/${attachment.id}/content`} download={attachment.filename}>

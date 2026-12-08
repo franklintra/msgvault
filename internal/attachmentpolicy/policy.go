@@ -3,6 +3,7 @@ package attachmentpolicy
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -31,6 +32,9 @@ const (
 	SkipAccountPolicy        SkipReason = "account_policy"
 	SkipSizeCap              SkipReason = "size_cap"
 	SkipFetchFailure         SkipReason = "fetch_failure"
+	// SkipMediaType marks an occurrence whose media type the policy does not
+	// download, such as a photo when only documents are kept.
+	SkipMediaType SkipReason = "media_type"
 	// SkipSourceUnavailable marks media the source reported missing, paired
 	// with StateUnavailable once confirmed permanently gone (such as
 	// WhatsApp media past its server retention) or with StateFailed while a
@@ -65,6 +69,9 @@ type Policy struct {
 	MaxParticipants int
 	MaxBytes        int64
 	DisabledReason  SkipReason
+	// MediaTypes lists the attachments.media_type values whose bytes are
+	// downloaded. Nil allows every type; an empty non-nil list allows none.
+	MediaTypes []string
 }
 
 // Validate rejects values that cannot be evaluated consistently.
@@ -105,6 +112,11 @@ func (p Policy) Evaluate(conversation Conversation, size int64) SkipReason {
 		return SkipSizeCap
 	}
 	return ""
+}
+
+// AllowsMediaType reports whether the policy downloads mediaType.
+func (p Policy) AllowsMediaType(mediaType string) bool {
+	return p.MediaTypes == nil || slices.Contains(p.MediaTypes, mediaType)
 }
 
 // Allows reports whether an occurrence is permitted by the resolved policy.
