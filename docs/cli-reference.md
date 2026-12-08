@@ -478,6 +478,30 @@ inspect the current tags before retrying. If the command returns
 `remote_accepted_local_failed`, the provider accepted and verified the change
 but local persistence failed, so sync the account.
 
+## link-attachment
+
+Link an attachment to a copy of its media held in another system, such as a
+photo library. Requires API schema 5.42.0 or newer. The Web UI shows the
+thumbnail in the message and opens the URL in a new tab.
+
+```bash
+msgvault link-attachment 1234 --url https://photos.example.org/photos/abc \
+  --provider immich --external-id abc --thumbnail thumb.jpg --json
+```
+
+| Flag | Description |
+|---|---|
+| `--url` | Required. Absolute `http` or `https` URL of at most 2048 characters |
+| `--provider` | Lowercase name of the other system (`[a-z0-9._-]`, at most 64) |
+| `--external-id` | The copy's ID in that system, at most 256 characters |
+| `--thumbnail` | JPEG, PNG, GIF or WebP file of at most 8 MiB; stored as a JPEG of at most 400 pixels and 40 KiB. Without it the current thumbnail stays |
+| `--json` | Print the stored link |
+
+Linking again replaces the URL, provider and ID. Owner credentials or an agent
+token with `attachment.link` on the attachment's source are required. The same
+operation is `PUT /api/v1/attachments/{id}/external-link`; the thumbnail is
+served at `GET /api/v1/attachments/{id}/thumbnail` (owner only).
+
 ## draft-reply
 
 Create a reply draft from an archived message on an authorized IMAP destination,
@@ -6781,6 +6805,7 @@ msgvault --agent-url https://archive.example.test \
 | `search.read` | Keyword search with snippets and body-match excerpts, metadata lists, fast search, aggregate counts, and domain search |
 | `message.read` | Message bodies and metadata, and containing threads |
 | `attachment.read` | Attachment metadata and stored bytes; message access alone does not grant bytes |
+| `attachment.link` | Write only: `link-attachment` and `PUT /api/v1/attachments/{id}/external-link` on attachments of the granted sources; grants no reads |
 | `stats.read` | Statistics within the granted sources; global database size is omitted |
 | `verification.read` | Reveals detected verification content alongside an existing read permission; grants no reads alone |
 
@@ -6849,7 +6874,7 @@ msgvault agent-token issue --label <name> \
 | Flag | Description |
 |---|---|
 | `--label <name>` | (required) Human-readable name for the grant |
-| `--permissions <perms>` | Comma-separated permissions: `search.read`, `message.read`, `attachment.read`, `stats.read`, and the `verification.read` reveal modifier (see [scoped archive reads](#scoped-archive-reads)); `calendar.read` for availability, `calendar.event.read` for provider-derived event details in delegated plans and write receipts, `calendar.write` for calendar mutations, and additional `calendar.invite` for guest changes; `draft.create` for `draft-reply`, `draft-compose`, and `draft-get`; `draft.edit` for `draft-get`, `draft-edit`, and `draft-recover`; `draft.delete` for `draft-get`, `draft-delete`, and `draft-recover` (see [managed drafts](#draft-get-draft-edit-draft-delete-and-draft-recover)) |
+| `--permissions <perms>` | Comma-separated permissions: `search.read`, `message.read`, `attachment.read`, `stats.read`, and the `verification.read` reveal modifier (see [scoped archive reads](#scoped-archive-reads)); `calendar.read` for availability, `calendar.event.read` for provider-derived event details in delegated plans and write receipts, `calendar.write` for calendar mutations, and additional `calendar.invite` for guest changes; `draft.create` for `draft-reply`, `draft-compose`, and `draft-get`; `draft.edit` for `draft-get`, `draft-edit`, and `draft-recover`; `draft.delete` for `draft-get`, `draft-delete`, and `draft-recover` (see [managed drafts](#draft-get-draft-edit-draft-delete-and-draft-recover)); `attachment.link` for `link-attachment` |
 | `--source-ids <ids>` | Comma-separated source IDs that the permissions apply to |
 | `--expires <expiry>` | Optional future RFC3339 timestamp or positive duration such as `24h`; the CLI clock converts a duration to absolute expiry |
 | `--sender <source-id>=<address>` | Restrict a source to one confirmed sender identity; repeat for multiple choices |

@@ -359,7 +359,8 @@ func (s *Server) apiRequestAuthorized(r *http.Request) bool {
 func (s *Server) requestGateEligible(r *http.Request) bool {
 	auth := s.requestAuthentication(r)
 	if auth.Mode == AuthModeDelegated {
-		return r.URL.Path == "/api/v1/cli/run" || r.URL.Path == "/api/v1/calendar/control"
+		return r.URL.Path == "/api/v1/cli/run" || r.URL.Path == "/api/v1/calendar/control" ||
+			(r.Method == http.MethodPut && isAttachmentExternalLinkPath(r.URL.Path))
 	}
 	if auth.Mode == AuthModeRemoteClient {
 		return auth.RemoteClient.CollectionsWrite && strings.HasPrefix(r.URL.Path, "/api/v1/cli/collections")

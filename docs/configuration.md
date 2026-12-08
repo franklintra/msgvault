@@ -1667,6 +1667,8 @@ media_scope = "all"               # all, direct, or none
 media_max_participants = 20       # skip media from larger rooms; 0 = no cap
 max_media_mb = 250                # per-file download cap (MiB)
 whatsapp_bridge_db = ""           # mautrix-whatsapp database; empty = off
+whatsapp_bridge_media_types = ["document"]  # bridged media types to download
+whatsapp_bridge_max_media_mb = 50 # per-file cap for bridged media (MiB)
 
 # [matrix.accounts_config."@archive:example.org"]
 # media = false
@@ -1685,6 +1687,8 @@ whatsapp_bridge_db = ""           # mautrix-whatsapp database; empty = off
 | `max_media_mb` | `250` | Per-file download cap in MiB |
 | `accounts_config` | — | Per-user-ID `media` and `max_media_mb` overrides |
 | `whatsapp_bridge_db` | — | SQLite database of a local mautrix-whatsapp bridge; its portal rooms are archived into native `whatsapp` sources instead of as Matrix rooms (see [Matrix](/docs/usage/matrix/#whatsapp-through-mautrix-whatsapp)) |
+| `whatsapp_bridge_media_types` | `["document"]` | Bridged media types whose bytes are downloaded: `image`, `video`, `gif`, `audio`, `voice_note`, `document`, `sticker`. Other media keep a row without bytes. `[]` downloads none |
+| `whatsapp_bridge_max_media_mb` | `50` | Per-file download cap in MiB for bridged media. `media`, `media_scope` and `accounts_config` also apply; `media_max_participants` does not |
 
 ### `[beeper]`
 

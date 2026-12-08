@@ -53,6 +53,14 @@ export interface ArchiveAttachment {
   filename: string;
   mimeType: string;
   sizeBytes: number;
+  /** Importer media kind, such as image, voice_note or document. */
+  mediaType?: string;
+  /** Download outcome: pending, stored, skipped, failed or unavailable. */
+  state?: string;
+  /** Opens a linked copy of the media in another system. */
+  externalUrl?: string;
+  /** A thumbnail is served at /api/v1/attachments/{id}/thumbnail. */
+  hasThumbnail?: boolean;
 }
 
 export interface ArchiveMessageDetail extends ArchiveMessageSummary {

@@ -211,6 +211,19 @@ func (imp *Importer) applyMedia(ctx context.Context, messageID int64, content *e
 }
 
 func (imp *Importer) retryArchivedMedia(ctx context.Context, sourceID int64, opts ImportOptions, sum *ImportSummary) error {
+	return imp.retryArchivedMediaWith(ctx, sourceID, opts, sum, func(ctx context.Context, messageID int64) (event.Type, *event.MessageEventContent, error) {
+		archived, content, _, err := imp.archivedMediaContent(ctx, messageID)
+		if err != nil {
+			return event.Type{}, nil, err
+		}
+		return archived.Type, content, nil
+	})
+}
+
+// archivedMediaLoader returns the selected media content of an archived message.
+type archivedMediaLoader func(ctx context.Context, messageID int64) (event.Type, *event.MessageEventContent, error)
+
+func (imp *Importer) retryArchivedMediaWith(ctx context.Context, sourceID int64, opts ImportOptions, sum *ImportSummary, load archivedMediaLoader) error {
 	var after int64
 	for {
 		items, err := imp.store.ListMatrixRetryableAttachmentMessagesContext(ctx, sourceID, after, 100, opts.MediaPolicy)
@@ -238,7 +251,7 @@ func (imp *Importer) retryArchivedMedia(ctx context.Context, sourceID int64, opt
 			if !excluded && (opts.NoMedia || opts.AttachmentsDir == "" || backoff) {
 				continue
 			}
-			archived, content, _, err := imp.archivedMediaContent(ctx, item.MessageID)
+			eventType, content, err := load(ctx, item.MessageID)
 			if err != nil {
 				if errors.Is(err, errUnsupportedMediaContentVersion) || errors.Is(err, errReadMediaMetadata) || errors.Is(err, errReadArchivedEvent) {
 					return err
@@ -246,7 +259,7 @@ func (imp *Importer) retryArchivedMedia(ctx context.Context, sourceID int64, opt
 				slog.Warn("skip unreadable Matrix media event", "message_id", item.MessageID, "error", err)
 				continue
 			}
-			if err := imp.applyMedia(ctx, item.MessageID, content, archived.Type, conversation, opts, sum); err != nil {
+			if err := imp.applyMedia(ctx, item.MessageID, content, eventType, conversation, opts, sum); err != nil {
 				return err
 			}
 		}
@@ -366,6 +379,9 @@ func (imp *Importer) prepareMedia(ctx context.Context, messageID int64, content 
 	if eventType == event.EventSticker {
 		ref.Role = store.AttachmentRoleSticker
 	}
+	if opts.MediaDetails != nil {
+		opts.MediaDetails(&ref, content, eventType)
+	}
 	archived, seen := existing[ref.SourceAttachmentID]
 	var previous matrixMediaMetadata
 	seen = seen && json.Unmarshal([]byte(archived.Metadata), &previous) == nil
@@ -386,6 +402,7 @@ func (imp *Importer) prepareMedia(ctx context.Context, messageID int64, content 
 		}
 		metadata.Attempts = previous.Attempts
 		metadata.RetryAfter = previous.RetryAfter
+		metadata.ExternalLink = previous.ExternalLink
 		if archived.State == attachmentpolicy.StatePending {
 			ref.SkipReason = archived.SkipReason
 		}
@@ -412,11 +429,20 @@ func (imp *Importer) prepareMedia(ctx context.Context, messageID int64, content 
 		ref.State, ref.SkipReason = attachmentpolicy.StateStored, ""
 		return replace()
 	}
+	if seen && archived.State == attachmentpolicy.StateUnavailable {
+		// The source reported the media gone for good; nothing asks again.
+		ref.State, ref.SkipReason = archived.State, archived.SkipReason
+		return replace()
+	}
 	if seen && archived.State == attachmentpolicy.StateFailed {
 		ref.State, ref.SkipReason = attachmentpolicy.StateFailed, attachmentpolicy.SkipFetchFailure
 	}
 	if reason := opts.MediaPolicy.Evaluate(store.MediaConversation(conversation), size); reason != "" {
 		ref.State, ref.SkipReason = attachmentpolicy.StateSkipped, reason
+		return replace()
+	}
+	if !opts.MediaPolicy.AllowsMediaType(ref.MediaType) {
+		ref.State, ref.SkipReason = attachmentpolicy.StateSkipped, attachmentpolicy.SkipMediaType
 		return replace()
 	}
 	if opts.NoMedia || opts.AttachmentsDir == "" || *imp.mediaUnavailable {
@@ -510,6 +536,9 @@ func (imp *Importer) downloadMedia(ctx context.Context, messageID int64, content
 		if !redirected && (errors.Is(err, mautrix.MUnknownToken) || (errors.As(err, &httpErr) && httpErr.Response != nil && httpErr.Response.StatusCode == http.StatusUnauthorized)) {
 			return fmt.Errorf("authenticate Matrix media download: %w", err)
 		}
+		if opts.MissingMediaUnavailable && errors.As(err, &httpErr) && (httpErr.IsStatus(http.StatusNotFound) || httpErr.IsStatus(http.StatusGone)) {
+			return imp.persistMediaUnavailable(ctx, messageID, ref, metadata, opts)
+		}
 		if !temporaryMediaError(err) {
 			return imp.persistMediaFailure(ctx, messageID, ref, metadata, opts)
 		}
@@ -597,6 +626,8 @@ type matrixMediaMetadata struct {
 	Input      string    `json:"matrix_media_input"`
 	Attempts   int       `json:"transient_attempts,omitempty"`
 	RetryAfter time.Time `json:"retry_after,omitzero"`
+	// ExternalLink is owned by the attachment link API; media writes keep it.
+	ExternalLink *store.AttachmentExternalLink `json:"external_link,omitempty"`
 }
 
 func (imp *Importer) persistMediaTransientFailure(ctx context.Context, messageID int64, ref store.AttachmentRef, metadata matrixMediaMetadata, opts ImportOptions) error {
@@ -628,6 +659,22 @@ func (imp *Importer) persistMediaFailure(ctx context.Context, messageID int64, r
 	}
 	ref.Metadata = string(encoded)
 	ref.State, ref.SkipReason = attachmentpolicy.StateFailed, attachmentpolicy.SkipFetchFailure
+	return mediaMutation(ctx, opts, func() error {
+		return imp.store.ReplaceMessageMatrixAttachments(ctx, messageID, []store.AttachmentRef{ref})
+	})
+}
+
+// persistMediaUnavailable ends an occurrence whose media the homeserver no
+// longer has. No sync or retry requests it again.
+func (imp *Importer) persistMediaUnavailable(ctx context.Context, messageID int64, ref store.AttachmentRef, metadata matrixMediaMetadata, opts ImportOptions) error {
+	*imp.mediaTransientFailures = 0
+	metadata.Attempts, metadata.RetryAfter = 0, time.Time{}
+	encoded, err := json.Marshal(metadata)
+	if err != nil {
+		return err
+	}
+	ref.Metadata = string(encoded)
+	ref.State, ref.SkipReason = attachmentpolicy.StateUnavailable, attachmentpolicy.SkipSourceUnavailable
 	return mediaMutation(ctx, opts, func() error {
 		return imp.store.ReplaceMessageMatrixAttachments(ctx, messageID, []store.AttachmentRef{ref})
 	})

@@ -1899,6 +1899,40 @@ type MatrixConfig struct {
 	// native whatsapp sources, one per bridge login, instead of as Matrix
 	// rooms. Empty disables it.
 	WhatsAppBridgeDB string `toml:"whatsapp_bridge_db"`
+	// WhatsAppBridgeMediaTypes lists the bridged media types whose bytes are
+	// downloaded: image, video, gif, audio, voice_note, document, sticker.
+	// Every media message gets an attachment row; the other types stay rows
+	// without bytes. Omitted means document only; an empty list downloads
+	// nothing.
+	WhatsAppBridgeMediaTypes []string `toml:"whatsapp_bridge_media_types"`
+	// WhatsAppBridgeMaxMediaMB caps each bridged download in MiB (0 = 50).
+	WhatsAppBridgeMaxMediaMB int `toml:"whatsapp_bridge_max_media_mb"`
+}
+
+// DefaultWhatsAppBridgeMaxMediaBytes caps bridged WhatsApp downloads when
+// whatsapp_bridge_max_media_mb is unset. Documents rarely exceed it.
+const DefaultWhatsAppBridgeMaxMediaBytes int64 = 50 << 20
+
+// WhatsAppBridgeMediaTypes are the media types a bridged WhatsApp message
+// can carry.
+var WhatsAppBridgeMediaTypes = []string{"image", "video", "gif", "audio", "voice_note", "document", "sticker"}
+
+// WhatsAppBridgeMediaPolicy resolves the download policy for bridged
+// WhatsApp chats. [matrix] media and media_scope still apply; the bridge's
+// own size cap and type list replace max_media_mb, and bridged chats have no
+// participant cap, since WhatsApp groups report no member count to it.
+func (m MatrixConfig) WhatsAppBridgeMediaPolicy(userID string) attachmentpolicy.Policy {
+	policy := m.MediaPolicy(userID)
+	policy.MaxParticipants = 0
+	policy.MaxBytes = DefaultWhatsAppBridgeMaxMediaBytes
+	if m.WhatsAppBridgeMaxMediaMB > 0 {
+		policy.MaxBytes = int64(m.WhatsAppBridgeMaxMediaMB) << 20
+	}
+	policy.MediaTypes = []string{"document"}
+	if m.WhatsAppBridgeMediaTypes != nil {
+		policy.MediaTypes = slices.Clone(m.WhatsAppBridgeMediaTypes)
+	}
+	return policy
 }
 
 // SlackConfig configures Slack workspace archive sources ([slack] table).
@@ -2116,6 +2150,14 @@ func (c *Config) validateMediaPolicies() error {
 				return fmt.Errorf("invalid [%s] account %q max_media_mb %d: must be between 0 and %d",
 					provider.name, account, maxMediaMB, maxMediaMBLimit)
 			}
+		}
+	}
+	if !validMaxMediaMB(c.Matrix.WhatsAppBridgeMaxMediaMB) {
+		return fmt.Errorf("invalid [matrix] whatsapp_bridge_max_media_mb %d: must be between 0 and %d", c.Matrix.WhatsAppBridgeMaxMediaMB, maxMediaMBLimit)
+	}
+	for _, mediaType := range c.Matrix.WhatsAppBridgeMediaTypes {
+		if !slices.Contains(WhatsAppBridgeMediaTypes, mediaType) {
+			return fmt.Errorf("invalid [matrix] whatsapp_bridge_media_types entry %q (want %s)", mediaType, strings.Join(WhatsAppBridgeMediaTypes, ", "))
 		}
 	}
 	return nil

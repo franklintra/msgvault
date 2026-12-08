@@ -132,6 +132,12 @@ type ImportOptions struct {
 	Rooms          []string
 	ExcludeRooms   []string
 	Progress       func(string)
+	// MediaDetails refines a media row before it is stored, such as its
+	// media_type and dimensions. Nil keeps the Matrix msgtype.
+	MediaDetails func(ref *store.AttachmentRef, content *event.MessageEventContent, eventType event.Type)
+	// MissingMediaUnavailable ends media the homeserver answers 404 or 410
+	// for as unavailable instead of retrying it weekly.
+	MissingMediaUnavailable bool
 }
 
 type ImportSummary struct {

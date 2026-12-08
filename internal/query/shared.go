@@ -394,7 +394,8 @@ func fetchParticipantsShared(ctx context.Context, db store.SQLReader, rebind reb
 // rebind rewrites the ? placeholders for the driver in use.
 func fetchAttachmentsShared(ctx context.Context, db store.SQLReader, rebind rebindFunc, tablePrefix string, msg *MessageDetail) error {
 	rows, err := db.QueryContext(ctx, rebind(fmt.Sprintf(`
-		SELECT id, COALESCE(filename, ''), COALESCE(mime_type, ''), COALESCE(size, 0), COALESCE(content_hash, ''), COALESCE(storage_path, ''), COALESCE(source_attachment_id, '')
+		SELECT id, COALESCE(filename, ''), COALESCE(mime_type, ''), COALESCE(size, 0), COALESCE(content_hash, ''), COALESCE(storage_path, ''), COALESCE(source_attachment_id, ''),
+			COALESCE(media_type, ''), COALESCE(attachment_state, ''), COALESCE(CAST(attachment_metadata AS TEXT), ''), COALESCE(thumbnail_hash, '')
 		FROM %sattachments
 		WHERE message_id = ?
 	`, tablePrefix)), msg.ID)
@@ -406,9 +407,14 @@ func fetchAttachmentsShared(ctx context.Context, db store.SQLReader, rebind rebi
 
 	for rows.Next() {
 		var att AttachmentInfo
-		var storagePath, sourceAttachmentID string
-		if err := rows.Scan(&att.ID, &att.Filename, &att.MimeType, &att.Size, &att.ContentHash, &storagePath, &sourceAttachmentID); err != nil {
+		var storagePath, sourceAttachmentID, metadata, thumbnailHash string
+		if err := rows.Scan(&att.ID, &att.Filename, &att.MimeType, &att.Size, &att.ContentHash, &storagePath, &sourceAttachmentID,
+			&att.MediaType, &att.State, &metadata, &thumbnailHash); err != nil {
 			return err
+		}
+		att.HasThumbnail = thumbnailHash != ""
+		if link := store.AttachmentExternalLinkFromMetadata(metadata); link != nil {
+			att.ExternalURL = link.URL
 		}
 		var receiptHash string
 		att.ContentHash, receiptHash = store.AttachmentReadHashes(att.ContentHash, storagePath, sourceAttachmentID)

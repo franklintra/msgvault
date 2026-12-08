@@ -347,6 +347,10 @@
         filename: attachment.filename,
         mimeType: attachment.mime_type,
         sizeBytes: attachment.size_bytes,
+        mediaType: attachment.media_type,
+        state: attachment.state,
+        externalUrl: attachment.external_url,
+        hasThumbnail: attachment.has_thumbnail,
       })),
     };
   }

@@ -127,6 +127,12 @@ type AttachmentInfo struct {
 	ContentHash string
 	URL         string
 	StoragePath string
+	// MediaType, State, ExternalURL and HasThumbnail describe chat media
+	// held without bytes; see store.APIAttachment.
+	MediaType    string
+	State        string
+	ExternalURL  string
+	HasThumbnail bool
 }
 
 // ViewType represents the type of aggregate view.

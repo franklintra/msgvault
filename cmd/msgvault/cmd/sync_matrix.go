@@ -153,6 +153,8 @@ func runMatrixSync(
 				var bridgeErr error
 				bridgeSummary, bridgeErr = matrixsource.ImportWhatsAppBridge(ctx, s, runtime, bridge, matrixsource.WhatsAppBridgeOptions{
 					UserID: current.Identifier, Full: full, Progress: progress,
+					NoMedia: noMedia, AttachmentsDir: cfg.AttachmentsDir(),
+					MediaPolicy: cfg.Matrix.WhatsAppBridgeMediaPolicy(current.Identifier), MediaMutation: mediaMutation,
 				})
 				importErr = errors.Join(importErr, bridgeErr)
 			}
@@ -169,9 +171,9 @@ func runMatrixSync(
 		_, _ = fmt.Fprintf(out, "Matrix %s: %d rooms, %d messages, %d media downloaded this sync, outstanding: %d media pending, %d media failed, %d encrypted placeholders, %d messages recovered, %d unsupported events skipped\n",
 			source.Identifier, summary.RoomsProcessed, summary.MessagesProcessed, summary.AttachmentsDownloaded, summary.AttachmentsPending, summary.AttachmentsFailed, summary.PendingEncrypted, summary.Recovered, summary.EventsSkipped)
 		if bridgeSummary != nil {
-			_, _ = fmt.Fprintf(out, "WhatsApp bridge %s: %d logins (%d busy), %d messages, %d added, %d updated, %d deleted\n",
+			_, _ = fmt.Fprintf(out, "WhatsApp bridge %s: %d logins (%d busy), %d messages, %d added, %d updated, %d deleted, %d media downloaded\n",
 				source.Identifier, bridgeSummary.Logins, bridgeSummary.LoginsBusy, bridgeSummary.MessagesProcessed,
-				bridgeSummary.MessagesAdded, bridgeSummary.MessagesUpdated, bridgeSummary.MessagesDeleted)
+				bridgeSummary.MessagesAdded, bridgeSummary.MessagesUpdated, bridgeSummary.MessagesDeleted, bridgeSummary.AttachmentsDownloaded)
 		}
 		if needsBackupKey && !backupHintShown {
 			backupHintShown = true

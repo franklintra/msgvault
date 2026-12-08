@@ -84,6 +84,25 @@ func TestPolicyValidate(t *testing.T) {
 	require.ErrorContains((Policy{MaxBytes: -1}).Validate(), "max_media_mb")
 }
 
+func TestPolicyAllowsMediaType(t *testing.T) {
+	tests := []struct {
+		name      string
+		types     []string
+		mediaType string
+		want      bool
+	}{
+		{name: "nil allows every type", mediaType: "image", want: true},
+		{name: "listed type is allowed", types: []string{"document"}, mediaType: "document", want: true},
+		{name: "unlisted type is refused", types: []string{"document"}, mediaType: "image"},
+		{name: "empty list refuses all", types: []string{}, mediaType: "document"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, Policy{MediaTypes: tt.types}.AllowsMediaType(tt.mediaType))
+		})
+	}
+}
+
 func TestRetryEligible(t *testing.T) {
 	tests := []struct {
 		state DownloadState

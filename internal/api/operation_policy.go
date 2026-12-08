@@ -269,6 +269,8 @@ var operationPolicies = map[string]OperationPolicy{
 	"getAgentTokenSelf":         {Delegated: true},
 	"getAggregates":             {AgentReadPermission: agentgrant.PermissionSearchRead},
 	"getAttachment":             {AgentReadPermission: agentgrant.PermissionAttachmentRead},
+	"getAttachmentThumbnail":    {},
+	"linkAttachmentExternal":    {Delegated: true},
 	"getAttachmentContent":      {AgentReadPermission: agentgrant.PermissionAttachmentRead},
 	"getCLIAttachment":          {AgentReadPermission: agentgrant.PermissionAttachmentRead, RemoteRead: true},
 	"getCLICacheStats":          {RemoteRead: true},
