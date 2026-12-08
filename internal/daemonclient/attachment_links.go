@@ -2,12 +2,11 @@ package daemonclient
 
 import (
 	"context"
-	"encoding/json/v2"
-	"fmt"
-	"io"
-	"net/http"
+	"encoding/base64"
+	"errors"
 	"time"
 
+	apiclient "go.kenn.io/msgvault/pkg/client"
 	"go.kenn.io/msgvault/pkg/client/generated"
 )
 
@@ -34,24 +33,24 @@ type AttachmentExternalLinkResult struct {
 func (c *Client) LinkAttachmentExternal(ctx context.Context, id int64, link AttachmentExternalLink) (*AttachmentExternalLinkResult, error) {
 	body := &generated.LinkAttachmentExternalBody{URL: link.URL, Provider: optionalString(link.Provider), ExternalID: optionalString(link.ExternalID)}
 	if len(link.Thumbnail) > 0 {
-		body.Thumbnail = &link.Thumbnail
+		encoded := base64.StdEncoding.EncodeToString(link.Thumbnail)
+		body.Thumbnail = &encoded
 	}
-	resp, err := c.doGeneratedRequestWithHTTPClient(ctx, http.MethodPut, fmt.Sprintf("/api/v1/attachments/%d/external-link", id),
-		&generated.LinkAttachmentExternalRequestOptions{Body: body}, c.httpClient, maxErrorBodyBytes)
+	resp, err := CLIResponseWithStatuses(c, []int{200}, func(client *apiclient.Client) (*generated.LinkAttachmentExternalResp, error) {
+		return client.LinkAttachmentExternalWithResponse(ctx, &generated.LinkAttachmentExternalRequestOptions{
+			PathParams: &generated.LinkAttachmentExternalPath{ID: int(id)},
+			Body:       body,
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read attachment link: %w", err)
+	if resp.JSON200 == nil {
+		return nil, errors.New("link attachment: response missing link")
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("link attachment %d: %w", id, handleCLIErrorBody(resp.StatusCode, data))
-	}
-	var result AttachmentExternalLinkResult
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, fmt.Errorf("decode attachment link: %w", err)
-	}
-	return &result, nil
+	stored := resp.JSON200
+	return &AttachmentExternalLinkResult{
+		AttachmentID: stored.AttachmentID, URL: stored.URL, Provider: stringValue(stored.Provider),
+		ExternalID: stringValue(stored.ExternalID), LinkedAt: stored.LinkedAt, ThumbnailHash: stringValue(stored.ThumbnailHash),
+	}, nil
 }
