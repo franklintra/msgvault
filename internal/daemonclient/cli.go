@@ -528,6 +528,21 @@ func APISchemaVersionAtLeast(version, minimum string) bool {
 	return apiSchemaVersionAtLeast(version, minimum)
 }
 
+// SupportsAPISchemaVersion reports whether the daemon implements at least the
+// requested additive HTTP contract. Missing and malformed versions fail
+// closed, as do health-probe errors.
+func (c *Client) SupportsAPISchemaVersion(ctx context.Context, minimum string) (bool, error) {
+	health, err := c.Health(ctx)
+	if err != nil {
+		return false, err
+	}
+	version := ""
+	if health != nil && health.APISchemaVersion != nil {
+		version = *health.APISchemaVersion
+	}
+	return apiSchemaVersionAtLeast(version, minimum), nil
+}
+
 func (c *Client) RunCLIVerify(
 	ctx context.Context,
 	req CLIVerifyRequest,
