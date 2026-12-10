@@ -15,6 +15,8 @@
   import type { MessageViewMode } from '../../archive/types';
   import { isEmailMessageType } from '../../explore/models';
   import MessageCard from './MessageCard.svelte';
+  import ChatThread from './ChatThread.svelte';
+  import { isChatMessageType } from './chat-thread';
   import { conversationTaskStatusKey, type TaskStatusLoader, type ConversationTaskStatus } from '../tasks/task-status';
   import { reportError, reportAction, reportWhenVisible } from '../../telemetry/actions';
 
@@ -160,6 +162,14 @@
   let loadedWindowKey = '';
   const anchorLoaded = $derived(messages.some((message) => message.id === activeAnchor));
   const loadedIDs = $derived(messages.map((message) => message.id));
+  // A chat (WhatsApp, iMessage, SMS…) reads as bubbles; mail and meetings keep the cards.
+  const isChat = $derived(messages.length > 0 && messages.every((message) => isChatMessageType(message.message_type)));
+  function selectChatMessage(id: number): void {
+    ensureBody(id);
+    if (id === activeAnchor) return;
+    activeAnchor = id;
+    onAnchorChange?.(id);
+  }
   $effect(() => { if (error) return reportError(() => apiClient, () => 'message'); });
 
   // Expansion is local: a new anchor that is already inside the loaded
@@ -339,6 +349,8 @@
       snippet: message.snippet,
       messageType: message.message_type,
       relatedMessageId: message.related_message_id,
+      fromMe: message.is_from_me,
+      bodyOmitted: message.body_omitted,
       body: message.body,
       bodyHtml: message.body_html,
       attachments: (message.attachments ?? []).map((attachment) => ({
@@ -370,6 +382,22 @@
         Earlier messages are outside this view{total > 0 ? ` — showing ${messages.length} of ${total}` : ''}.
       </p>
     {/if}
+    {#if isChat}
+      <ChatThread
+        client={apiClient}
+        messages={messages.map(archiveDetail)}
+        title={messages.find((message) => message.conversation_title)?.conversation_title ?? ''}
+        activeId={activeAnchor}
+        bodyPending={(id) => loadingBodies.has(id)}
+        onSelect={selectChatMessage}
+        onLoadBody={ensureBody}
+        onOpenPerson={onOpenPerson ? (participantID, messageID) => {
+          onAnchorChange?.(messageID);
+          onOpenPerson?.(participantID);
+        } : undefined}
+        {onOpenSettings}
+      />
+    {:else}
     <div class="message-thread">
       {#each messages as message (message.id)}
         <MessageCard
@@ -393,6 +421,7 @@
         />
       {/each}
     </div>
+    {/if}
     {#if hasAfter}<p class="bounded" role="status">Later messages are outside this view.</p>{/if}
     {#if !anchorLoaded}
       <p role="alert">The selected message is not available in this conversation window.</p>
