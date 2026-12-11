@@ -10,13 +10,13 @@ async function load() {
 describe('readerPosition', () => {
   beforeEach(() => localStorage.clear());
 
-  it('remembers a move to the right across page loads', async () => {
+  it('opens beside the list and remembers a move below across page loads', async () => {
     const first = await load();
-    expect(first.value).toBe('below');
-    first.set('right');
     expect(first.value).toBe('right');
-    expect(localStorage.getItem(KEY)).toBe('right');
-    expect((await load()).value).toBe('right');
+    first.set('below');
+    expect(first.value).toBe('below');
+    expect(localStorage.getItem(KEY)).toBe('below');
+    expect((await load()).value).toBe('below');
   });
 
 });

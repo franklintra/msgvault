@@ -698,16 +698,27 @@ describe('ConversationView', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('notes bounded windows with quiet notices instead of chrome', async () => {
-    const fetchFn = vi.fn<typeof fetch>(async () => Response.json({
-      id: 7, anchor_id: 2, messages: [message(2)], has_before: true, has_after: true, total: 40
-    }));
+  it('loads earlier and later pages as the reader reaches each edge', async () => {
+    const fetchFn = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost');
+      const anchor = Number(url.searchParams.get('anchor'));
+      const before = url.searchParams.get('before');
+      const after = url.searchParams.get('after');
+      if (anchor === 2 && before === '50' && after === '0') {
+        return Response.json({ id: 7, anchor_id: 2, messages: [message(1), message(2)], has_before: false, has_after: true, total: 3 });
+      }
+      if (anchor === 2 && before === '0' && after === '50') {
+        return Response.json({ id: 7, anchor_id: 2, messages: [message(2), message(3)], has_before: true, has_after: false, total: 3 });
+      }
+      return Response.json({ id: 7, anchor_id: 2, messages: [message(2)], has_before: true, has_after: true, total: 3 });
+    });
     render(ConversationView, {
       props: { client: createAPIClient(fetchFn), conversationId: 7, anchorId: 2, titleAnchorId: 2 }
     });
 
-    await screen.findByRole('article', { name: 'Message 2' });
-    expect(screen.getByText(/Earlier messages are outside this view — showing 1 of 40./)).toBeTruthy();
-    expect(screen.getByText(/Later messages are outside this view./)).toBeTruthy();
+    const loadedIDs = () => [...document.querySelectorAll('[data-message-id]')].map((node) => node.getAttribute('data-message-id'));
+    await waitFor(() => expect(loadedIDs()).toEqual(['1', '2', '3']));
+    await waitFor(() => expect(screen.queryByText(/Earlier messages load/)).toBeNull());
+    expect(screen.queryByText(/Later messages load/)).toBeNull();
   });
 });

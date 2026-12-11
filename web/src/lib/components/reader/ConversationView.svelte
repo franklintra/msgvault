@@ -139,6 +139,12 @@
   let hasBefore = $state(false);
   let hasAfter = $state(false);
   let total = $state(0);
+  // Scrolling near either edge of the loaded window pulls the next page of
+  // the conversation, so a long chat reads end to end without reopening.
+  const edgePage = 50;
+  const edgeMargin = 600;
+  let loadingEdge = $state<'before' | 'after' | null>(null);
+  let edgeError = $state('');
   let viewModes = $state<Record<number, MessageViewMode>>({});
   const expanded = new SvelteSet<number>();
   const taskSetupMessageID = $derived(messages.find(message => expanded.has(message.id) && isEmailMessageType(message.message_type ?? ''))?.id);
@@ -253,6 +259,8 @@
       hasAfter = data.has_after;
       total = data.total;
       loadedWindowKey = windowKey;
+      loadingEdge = null;
+      edgeError = '';
       expanded.clear();
       expanded.add(data.anchor_id);
       loadingBodies.clear();
@@ -279,6 +287,72 @@
     const card = scroller?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
     if (!card || !scroller) return;
     scroller.scrollTop = Math.max(0, card.offsetTop - 8);
+    // A short window may not fill the pane, so no scroll would ever fire.
+    checkEdges();
+  }
+
+  function checkEdges(): void {
+    if (!scroller || loading || loadingEdge || edgeError || messages.length === 0) return;
+    if (hasBefore && scroller.scrollTop < edgeMargin) void loadEdge('before');
+    else if (hasAfter && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < edgeMargin) void loadEdge('after');
+  }
+
+  async function loadEdge(direction: 'before' | 'after'): Promise<void> {
+    const edge = direction === 'before' ? messages[0] : messages.at(-1);
+    if (!edge) return;
+    const requestGeneration = generation;
+    loadingEdge = direction;
+    edgeError = '';
+    try {
+      const { data, error: responseError, response } = await generatedGetConversation(
+        { id: conversationId },
+        {
+          anchor: edge.id,
+          before: direction === 'before' ? edgePage : 0,
+          after: direction === 'after' ? edgePage : 0,
+          ...(start ? { start } : {}),
+          ...(end ? { end } : {}),
+        },
+        apiClient,
+      );
+      if (requestGeneration !== generation) return;
+      if (!data) {
+        edgeError = errorMessage(responseError, `Could not load more messages (${response.status})`);
+        return;
+      }
+      const known = new Set(messages.map((message) => message.id));
+      const fresh = (data.messages ?? []).filter((message) => !known.has(message.id));
+      // A page that adds nothing means the edge is reached, whatever the flag says.
+      const more = fresh.length > 0;
+      if (direction === 'before') {
+        // Prepending grows the content above the reader, so shift the scroll
+        // by the same height to keep the bubble under their eyes still.
+        const previousHeight = scroller?.scrollHeight ?? 0;
+        messages = [...fresh, ...messages];
+        hasBefore = more && data.has_before;
+        await tick();
+        if (scroller) scroller.scrollTop += scroller.scrollHeight - previousHeight;
+      } else {
+        messages = [...messages, ...fresh];
+        hasAfter = more && data.has_after;
+      }
+      total = data.total;
+    } catch (requestError) {
+      if (requestGeneration !== generation) return;
+      const detail = requestError instanceof Error && requestError.message ? `: ${requestError.message}` : '';
+      edgeError = `Could not load more messages${detail}`;
+    } finally {
+      if (requestGeneration === generation) loadingEdge = null;
+    }
+    if (requestGeneration === generation) {
+      await tick();
+      checkEdges();
+    }
+  }
+
+  function retryEdges(): void {
+    edgeError = '';
+    checkEdges();
   }
 
   function toggleMessage(id: number): void {
@@ -371,7 +445,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the thread scroller is
      a keyboard-scrollable reading surface and the focus target Escape
      returns to from inside an archived content frame. -->
-<section class="conversation-view" aria-label="Conversation thread" tabindex="0" bind:this={scroller} {@attach overlayScrollbars()}>
+<section class="conversation-view" aria-label="Conversation thread" tabindex="0" bind:this={scroller} onscroll={checkEdges} {@attach overlayScrollbars()}>
   {#if loading && messages.length === 0}
     <p role="status">Loading conversation…</p>
   {:else if error}
@@ -379,7 +453,7 @@
   {:else}
     {#if hasBefore}
       <p class="bounded" role="status">
-        Earlier messages are outside this view{total > 0 ? ` — showing ${messages.length} of ${total}` : ''}.
+        {#if loadingEdge === 'before'}Loading earlier messages…{:else}Earlier messages load as you scroll up{total > 0 ? ` — ${messages.length} of ${total} loaded` : ''}.{/if}
       </p>
     {/if}
     {#if isChat}
@@ -422,7 +496,14 @@
       {/each}
     </div>
     {/if}
-    {#if hasAfter}<p class="bounded" role="status">Later messages are outside this view.</p>{/if}
+    {#if edgeError}
+      <p class="bounded" role="alert">{edgeError} <button type="button" class="retry" onclick={retryEdges}>Try again</button></p>
+    {/if}
+    {#if hasAfter}
+      <p class="bounded" role="status">
+        {loadingEdge === 'after' ? 'Loading later messages…' : 'Later messages load as you scroll down.'}
+      </p>
+    {/if}
     {#if !anchorLoaded}
       <p role="alert">The selected message is not available in this conversation window.</p>
     {/if}
@@ -461,5 +542,15 @@
     padding: var(--pane-pad-y) var(--pane-pad-x);
     color: var(--text-muted);
     font-size: var(--font-size-xs);
+  }
+
+  .retry {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-blue);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
   }
 </style>

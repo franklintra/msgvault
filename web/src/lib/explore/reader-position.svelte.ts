@@ -2,9 +2,10 @@ const STORAGE_KEY = 'msgvault.reading-pane.position';
 
 function stored(): 'below' | 'right' {
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'right' ? 'right' : 'below';
+    // Beside the list by default, so a conversation gets the full height.
+    return localStorage.getItem(STORAGE_KEY) === 'below' ? 'below' : 'right';
   } catch {
-    return 'below';
+    return 'right';
   }
 }
 
