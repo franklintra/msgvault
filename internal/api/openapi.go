@@ -486,7 +486,8 @@ import (
 // 5.89.0 adds owner-only contact delivery policy read and write routes.
 // 5.91.0 admits owner-only physical attachment verification through the CLI runner.
 // 5.92.0 admits source github sync through the generic CLI runner and adds GitHub schedule settings.
-const APISchemaVersion = "5.92.0"
+// 5.93.0 adds the conversations presentation to explore requests and saved views.
+const APISchemaVersion = "5.93.0"
 
 // OpenAPIDocument builds the API schema from the same Huma route registration
 // used by the daemon. It binds no socket and needs no database.
@@ -1634,7 +1635,7 @@ func applyClientCodegenExtensions(doc *huma.OpenAPI) {
 			"search_mode":  {"ExploreGroupsHTTPRequestSearchModeFullText", "ExploreGroupsHTTPRequestSearchModeSemantic", "ExploreGroupsHTTPRequestSearchModeHybrid"},
 		},
 		"ExploreHTTPRequest": {
-			"presentation": {"ExploreHTTPRequestPresentationTable", "ExploreHTTPRequestPresentationTimeline", "ExploreHTTPRequestPresentationFiles"},
+			"presentation": {"ExploreHTTPRequestPresentationTable", "ExploreHTTPRequestPresentationTimeline", "ExploreHTTPRequestPresentationFiles", "ExploreHTTPRequestPresentationConversations"},
 			"search_mode":  {"ExploreHTTPRequestSearchModeFullText", "ExploreHTTPRequestSearchModeSemantic", "ExploreHTTPRequestSearchModeHybrid"},
 		},
 		"IdentitySearchSort": {

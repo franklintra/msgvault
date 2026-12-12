@@ -17,6 +17,7 @@
   import { rebaseVirtualScroll, RowGeometry, scrollPositionAnchor, tableViewportHeight } from '../../theme/preferences.svelte';
   import { formatBytes, formatShortDate as formatTime } from '../../util/format';
   import SelectionCheckbox from '../common/SelectionCheckbox.svelte';
+  import ConversationCard from './ConversationCard.svelte';
   import IdentityBadge from './IdentityBadge.svelte';
   import RowKind from './RowKind.svelte';
 
@@ -26,6 +27,8 @@
     filters?: ExploreFilter[];
     columns?: ExploreColumn[];
     columnWidths?: Partial<Record<ExploreColumn, number>>;
+    /** Rows as table lines, or as conversation cards (avatar, title, last words, channel). */
+    layout?: 'table' | 'cards';
     loading?: boolean;
     loadingMore?: boolean;
     hasMore?: boolean;
@@ -54,6 +57,7 @@
     filters = [],
     columns: providedColumns = DEFAULT_EXPLORE_COLUMNS,
     columnWidths = {},
+    layout = 'table',
     loading = false,
     loadingMore = false,
     hasMore = false,
@@ -78,7 +82,10 @@
 
   const compact = new MediaQuery(MEDIA.compact);
   const geometry = new RowGeometry();
-  const rowHeight = $derived(geometry.height);
+  const cards = $derived(layout === 'cards');
+  // A card holds a title, two lines of preview and a meta line.
+  const CARD_HEIGHT = 84;
+  const rowHeight = $derived(cards ? (geometry.height === undefined ? undefined : CARD_HEIGHT) : geometry.height);
   const OVERSCAN = 6;
 
   let tableHost = $state<HTMLElement>();
@@ -198,7 +205,7 @@
     orderedKeys.some((key) => selection?.isSelected(key))
   );
   const selectionMode = $derived(selection?.mode === 'all_matching' || (selection?.count ?? 0) > 0);
-  const template = $derived(
+  const template = $derived(cards ? [...(selection ? ['32px'] : []), 'minmax(0, 1fr)'].join(' ') :
     [
       ...(selection ? ['32px'] : []),
       ...visibleColumns.map((column) => {
@@ -419,10 +426,12 @@
     role="grid"
     aria-label="Messages results"
     aria-rowcount={accessibilityRowCount}
-    aria-colcount={visibleColumns.length + (selection ? 1 : 0)}
+    aria-colcount={(cards ? 1 : visibleColumns.length) + (selection ? 1 : 0)}
     aria-busy={loading || loadingMore}
     aria-activedescendant={activeRow ? rowId(activeRow) : undefined}
     class:selection-mode={selectionMode}
+    class:table-grid--cards={cards}
+    style:--card-row-height={cards ? `${CARD_HEIGHT}px` : undefined}
     tabindex="0"
     onkeydown={handleKeydown}
     onscroll={handleScroll}
@@ -438,6 +447,9 @@
           onToggle={toggleLoadedSelection}
         />
       </span>{/if}
+      {#if cards}
+        <span role="columnheader" class="header-cell kit-sr-only">Conversation</span>
+      {:else}
       {#each visibleColumns as column (column)}
         <span
           role="columnheader"
@@ -447,6 +459,7 @@
           {column === 'attachments' ? '⌕' : EXPLORE_COLUMNS.find((entry) => entry.id === column)?.label}
         </span>
       {/each}
+      {/if}
     </div>
     <div
       class="table-body"
@@ -542,6 +555,9 @@
                     }}
                   />
                 </span>{/if}
+                {#if cards}
+                  <span class="cell cell--card" role="gridcell"><ConversationCard {row} /></span>
+                {:else}
                 {#each visibleColumns as column (column)}
                   <span class={`cell cell--${column}`} role="gridcell">
                     {#if column === 'kind'}
@@ -581,6 +597,7 @@
                     {/if}
                   </span>
                 {/each}
+                {/if}
               </div>
             {/each}
           </div>
@@ -720,6 +737,14 @@
     height: var(--table-row-height);
     border-bottom: 1px solid var(--border-muted);
   }
+
+  /* Cards are taller than lines, stripe-free, and fill their row. */
+  .table-grid--cards .virtual-spacer { min-width: 0; }
+  .table-grid--cards .data-row { height: var(--card-row-height); }
+  .table-grid--cards .data-row:nth-child(even) { background: transparent; }
+  .table-grid--cards .data-row:hover { background: var(--bg-surface-hover); }
+  .table-grid--cards .data-row--inspected { background: var(--selected-list-bg); }
+  .table-grid--cards .cell--card { height: 100%; padding: 0; white-space: normal; }
 
   .data-row {
     color: var(--text-secondary);
@@ -930,5 +955,6 @@
     .table-header .selection-header { padding: 0; }
     .skeleton-row { grid-template-columns: minmax(0, 1fr); }
     .skeleton-cell:not(:first-child) { display: none; }
+    .table-grid--cards .data-row { grid-template-columns: var(--row-template); grid-template-areas: none; padding: 0; }
   }
 </style>

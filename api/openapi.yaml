@@ -5718,6 +5718,7 @@ components:
             - table
             - timeline
             - files
+            - conversations
           type: string
         query:
           description: Search query; full_text accepts standalone pipe-separated OR alternatives; other modes read pipes as text
@@ -16217,6 +16218,7 @@ components:
             - table
             - timeline
             - files
+            - conversations
           type: string
         query:
           type: string
@@ -18685,7 +18687,7 @@ components:
       type: apiKey
 info:
   title: msgvault API
-  version: 5.92.0
+  version: 5.93.0
 openapi: 3.1.0
 paths:
   /api/ping:

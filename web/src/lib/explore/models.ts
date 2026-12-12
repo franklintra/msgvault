@@ -150,7 +150,7 @@ export interface ExploreURLState {
   searchMode: ExploreSearchMode;
   filters: ExploreFilter[];
   groupingChain: ExploreGroupDimension[];
-  presentation: 'table' | 'timeline' | 'files';
+  presentation: 'table' | 'timeline' | 'files' | 'conversations';
   sort: ExploreSort[];
   fileSort?: FileSearchSort;
   fileFilenameQuery: string;

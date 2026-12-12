@@ -5745,11 +5745,13 @@ components:
             - table
             - timeline
             - files
+            - conversations
           type: string
           x-enum-names:
             - ExploreHTTPRequestPresentationTable
             - ExploreHTTPRequestPresentationTimeline
             - ExploreHTTPRequestPresentationFiles
+            - ExploreHTTPRequestPresentationConversations
         query:
           description: Search query; full_text accepts standalone pipe-separated OR alternatives; other modes read pipes as text
           type: string
@@ -16045,6 +16047,7 @@ components:
             - table
             - timeline
             - files
+            - conversations
           type: string
         query:
           type: string
@@ -18432,7 +18435,7 @@ components:
       type: apiKey
 info:
   title: msgvault API
-  version: 5.92.0
+  version: 5.93.0
 openapi: 3.0.3
 paths:
   /api/daemon/identity:
