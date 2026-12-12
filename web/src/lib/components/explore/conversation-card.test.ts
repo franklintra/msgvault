@@ -19,6 +19,9 @@ describe('conversation-card', () => {
     expect(cardTitle(row)).toBe('Charles Andrea');
     expect(cardTitle({ ...row, title: 'La secte' })).toBe('La secte');
     expect(cardTitle({ ...row, title: '+CgAQ9Y/e0gY=', participant_labels: ['+CgAQ9Y/e0gY='] })).toBe('+CgAQ9Y/e0gY=');
+    expect(cardTitle({ ...row, participant_labels: ['Charles Andrea', 'Franklin Tranié'], counterpart_label: 'Charles Andrea' }))
+      .toBe('Charles Andrea');
+    expect(cardTitle({ ...row, counterpart_label: '+EAA=' })).toBe('Charles Andrea');
   });
 
   it('names the channel a reader knows', () => {

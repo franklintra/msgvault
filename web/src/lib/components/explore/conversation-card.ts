@@ -27,10 +27,15 @@ export function namedPeople(row: Pick<EntryRow, 'participant_labels'>): string[]
   return names;
 }
 
-/** The card title: the row's own title, or the people when the title says nothing. */
-export function cardTitle(row: Pick<EntryRow, 'title' | 'participant_labels' | 'source_identifier'>): string {
+/**
+ * The card title: the row's own title, else the person on the other side,
+ * else the people named on the row.
+ */
+export function cardTitle(row: Pick<EntryRow, 'title' | 'participant_labels' | 'source_identifier' | 'counterpart_label'>): string {
   const title = row.title.trim();
   if (!GENERIC_TITLES.has(title.toLowerCase()) && !isOpaqueLabel(title)) return title;
+  const counterpart = row.counterpart_label?.trim() ?? '';
+  if (!isOpaqueLabel(counterpart)) return counterpart;
   const people = namedPeople(row);
   if (people.length > 0) return people.join(', ');
   return title || row.source_identifier || '(untitled)';
