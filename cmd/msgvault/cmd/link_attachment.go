@@ -16,7 +16,7 @@ import (
 )
 
 // linkAttachmentMinAPISchemaVersion is the first daemon with attachment links.
-const linkAttachmentMinAPISchemaVersion = "5.42.0"
+const linkAttachmentMinAPISchemaVersion = "5.94.0"
 
 type attachmentLinkBackend interface {
 	SupportsAPISchemaVersion(ctx context.Context, version string) (bool, error)

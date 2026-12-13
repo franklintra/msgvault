@@ -80,6 +80,11 @@
     return ['image', 'video', 'gif', 'sticker'].includes(attachment.mediaType ?? '') ||
       (!attachment.mediaType && attachment.mimeType.startsWith('image/'));
   }
+  function missingNote(attachment: ArchiveAttachment): string {
+    if (attachment.state === 'unavailable') return 'No longer available';
+    if (attachment.externalUrl) return 'Open the copy';
+    return 'Not archived';
+  }
   /** HEIC and TIFF photos download instead: most browsers cannot draw them. */
   function browserImage(mimeType: string): boolean {
     return /^image\/(jpeg|png|gif|webp|avif|svg\+xml)$/.test(mimeType);
@@ -153,17 +158,27 @@
                 {#each visuals as attachment (attachment.id)}
                   {@const Icon = iconFor(attachment.mediaType)}
                   {@const label = labels[attachment.mediaType ?? ''] ?? 'Image'}
-                  {#if attachment.stored && browserImage(attachment.mimeType)}
+                  {#if attachment.hasThumbnail}
+                    {#if attachment.externalUrl}
+                      <a class="media" href={attachment.externalUrl} target="_blank" rel="noopener noreferrer" title={`Open the ${label.toLowerCase()} in a new tab`}>
+                        <img src={`/api/v1/attachments/${attachment.id}/thumbnail`} alt={attachment.filename || label} loading="lazy" />
+                        {#if attachment.mediaType === 'video'}<span class="media-badge"><Video size={12} aria-hidden="true" />{label}</span>{/if}
+                      </a>
+                    {:else}
+                      <span class="media"><img src={`/api/v1/attachments/${attachment.id}/thumbnail`} alt={attachment.filename || label} loading="lazy" /></span>
+                    {/if}
+                  {:else if attachment.stored && browserImage(attachment.mimeType)}
                     <a class="media" href={`/api/v1/files/${attachment.id}/content`} target="_blank" rel="noopener noreferrer">
                       <img src={`/api/v1/files/${attachment.id}/content`} alt={attachment.filename || label} loading="lazy" />
                     </a>
                   {:else}
-                    {@const href = attachment.stored ? `/api/v1/files/${attachment.id}/content` : undefined}
+                    {@const href = attachment.stored ? `/api/v1/files/${attachment.id}/content` : attachment.externalUrl}
                     <svelte:element this={href ? 'a' : 'span'} class="media media--missing" {href}
-                      download={attachment.stored ? attachment.filename : undefined}>
+                      download={attachment.stored ? attachment.filename : undefined}
+                      target={!attachment.stored && href ? '_blank' : undefined} rel={!attachment.stored && href ? 'noopener noreferrer' : undefined}>
                       <Icon size={22} aria-hidden="true" />
                       <span>{label}</span>
-                      <small>{attachment.stored ? `Download ${(attachment.filename.split('.').pop() ?? '').toUpperCase()}` : 'Not archived'}</small>
+                      <small>{attachment.stored ? `Download ${(attachment.filename.split('.').pop() ?? '').toUpperCase()}` : missingNote(attachment)}</small>
                     </svelte:element>
                   {/if}
                 {/each}
@@ -171,15 +186,17 @@
                   {@const Icon = iconFor(attachment.mediaType)}
                   {@const label = labels[attachment.mediaType ?? ''] ?? 'File'}
                   <svelte:element
-                    this={attachment.stored ? 'a' : 'span'}
+                    this={attachment.stored || attachment.externalUrl ? 'a' : 'span'}
                     class="file"
-                    href={attachment.stored ? `/api/v1/files/${attachment.id}/content` : undefined}
+                    href={attachment.stored ? `/api/v1/files/${attachment.id}/content` : attachment.externalUrl}
                     download={attachment.stored ? attachment.filename : undefined}
+                    target={!attachment.stored && attachment.externalUrl ? '_blank' : undefined}
+                    rel={!attachment.stored && attachment.externalUrl ? 'noopener noreferrer' : undefined}
                   >
                     <Icon size={20} aria-hidden="true" />
                     <span class="file-text">
                       <span class="file-name">{attachment.filename || label}</span>
-                      <small>{attachment.stored ? (attachment.sizeBytes > 0 ? formatBytes(attachment.sizeBytes) : label) : 'Not archived'}</small>
+                      <small>{attachment.stored ? (attachment.sizeBytes > 0 ? formatBytes(attachment.sizeBytes) : label) : missingNote(attachment)}</small>
                     </span>
                   </svelte:element>
                 {/each}
@@ -439,6 +456,20 @@
     object-fit: cover;
   }
 
+  .media-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--chat-scrim);
+    color: var(--chat-on-photo);
+    font-size: 11px;
+    font-weight: 600;
+  }
 
   .media--missing {
     display: grid;
