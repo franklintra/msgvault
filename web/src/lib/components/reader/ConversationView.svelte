@@ -434,8 +434,7 @@
         filename: attachment.filename,
         mimeType: attachment.mime_type,
         sizeBytes: attachment.size_bytes,
-        // The server names the media kind of bridged chat media; other chats fall back to the MIME type.
-        mediaType: attachment.media_type || (isChatMessageType(message.message_type ?? '') ? mediaKind(attachment.mime_type) : undefined),
+        mediaType: attachment.media_type,
         state: attachment.state,
         externalUrl: attachment.external_url,
         hasThumbnail: attachment.has_thumbnail,

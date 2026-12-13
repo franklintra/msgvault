@@ -83,6 +83,14 @@
   function previewable(attachment: ArchiveAttachment): boolean {
     return Boolean(client && attachment.stored && isSupportedThumbnailMIME(attachment.mimeType) && attachment.sizeBytes <= MAX_THUMBNAIL_BYTES);
   }
+  /** Media kept as a row only, with a small stored thumbnail of its copy in another system. */
+  function linked(attachment: ArchiveAttachment): boolean {
+    return !previewable(attachment) && Boolean(attachment.hasThumbnail);
+  }
+  function missingNote(attachment: ArchiveAttachment): string {
+    if (attachment.state === 'unavailable') return 'No longer available';
+    return attachment.externalUrl ? 'Open the copy' : 'Not archived';
+  }
   function thumbnailFile(attachment: ArchiveAttachment) {
     return {
       id: attachment.id,
@@ -131,14 +139,15 @@
               {@const subject = message.subject?.trim() ?? ''}
               {@const showSubject = subject !== '' && subject !== body.trim()}
               {@const photos = message.attachments.filter(previewable)}
-              {@const files = message.attachments.filter((a) => !previewable(a))}
+              {@const copies = message.attachments.filter(linked)}
+              {@const files = message.attachments.filter((a) => !previewable(a) && !linked(a))}
               {@const formatted = active && showFormatted(message)}
               {@const named = isGroup && !out && index === 0}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -- the
                    bubble is selectable by click or Enter; links and buttons inside it stay their own targets. -->
               <article
                 class="bubble"
-                class:has-media={photos.length > 0}
+                class:has-media={photos.length + copies.length > 0}
                 class:active
                 class:has-html={formatted}
                 data-message-id={message.id}
@@ -160,18 +169,34 @@
                     {#if client}<MediaThumbnail {client} file={thumbnailFile(attachment)} />{/if}
                   </a>
                 {/each}
+                {#each copies as attachment (attachment.id)}
+                  {@const name = attachment.filename || attachment.mediaType || 'Attachment'}
+                  <svelte:element
+                    this={attachment.externalUrl ? 'a' : 'span'}
+                    class="media"
+                    href={attachment.externalUrl}
+                    title={name}
+                    aria-label={attachment.externalUrl ? `Open the copy of ${name}` : undefined}
+                    target={attachment.externalUrl ? '_blank' : undefined}
+                    rel={attachment.externalUrl ? 'noopener noreferrer' : undefined}
+                  >
+                    <img class="copy" src={`/api/v1/attachments/${attachment.id}/thumbnail`} alt={name} loading="lazy" />
+                  </svelte:element>
+                {/each}
                 {#if showSubject}<strong class="subject">{subject}</strong>{/if}
                 {#each files as attachment (attachment.id)}
                   <svelte:element
-                    this={attachment.stored ? 'a' : 'span'}
+                    this={attachment.stored || attachment.externalUrl ? 'a' : 'span'}
                     class="file"
-                    href={attachment.stored ? `/api/v1/files/${attachment.id}/content` : undefined}
+                    href={attachment.stored ? `/api/v1/files/${attachment.id}/content` : attachment.externalUrl}
                     download={attachment.stored ? attachment.filename : undefined}
+                    target={!attachment.stored && attachment.externalUrl ? '_blank' : undefined}
+                    rel={!attachment.stored && attachment.externalUrl ? 'noopener noreferrer' : undefined}
                   >
                     <FileText size={20} aria-hidden="true" />
                     <span class="file-text">
                       <span class="file-name">{attachment.filename || 'Attachment'}</span>
-                      <small>{attachment.stored ? (attachment.sizeBytes > 0 ? formatBytes(attachment.sizeBytes) : '') : 'Not archived'}</small>
+                      <small>{attachment.stored ? (attachment.sizeBytes > 0 ? formatBytes(attachment.sizeBytes) : '') : missingNote(attachment)}</small>
                     </span>
                   </svelte:element>
                 {/each}
@@ -357,6 +382,13 @@
     color: var(--text-muted);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
+  }
+
+  .copy {
+    display: block;
+    width: 100%;
+    max-height: 320px;
+    object-fit: cover;
   }
 
   .media {
