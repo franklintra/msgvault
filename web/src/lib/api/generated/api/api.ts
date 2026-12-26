@@ -16,6 +16,8 @@ import type {
   ArchiveChange,
   ArchiveMessagePathParameters,
   ArchiveResult,
+  AttachmentExternalLinkRequest,
+  AttachmentExternalLinkResponse,
   AttachmentInfo,
   AttributeDefinition,
   AttributeDefinitionsResponse,
@@ -159,6 +161,7 @@ import type {
   GetAggregatesParams,
   GetAttachmentContentPathParameters,
   GetAttachmentPathParameters,
+  GetAttachmentThumbnailPathParameters,
   GetAttributeDefinitionPathParameters,
   GetCLIAttachmentParams,
   GetCLICollectionMembersParams,
@@ -250,6 +253,7 @@ import type {
   KataIssueCreateRequest,
   KataIssueListResponse,
   KataIssueResponse,
+  LinkAttachmentExternalPathParameters,
   LinkKataEvidencePathParameters,
   LinkPersonAgendaItemPathParameters,
   ListAttributeDefinitionsParams,
@@ -672,6 +676,41 @@ export const getAttachment = (
     {
       url: `/api/v1/attachments/${encodeURIComponent(String(id))}`,
       method: "GET",
+    },
+    options,
+  );
+};
+/**
+ * Records the URL that opens a copy of the attachment's media elsewhere, such as a photo library, and an optional thumbnail. Owner credentials or an agent grant with attachment.link on the attachment's source are required.
+ * @summary Link an attachment to a copy held in another system
+ */
+export const linkAttachmentExternal = (
+  { id }: LinkAttachmentExternalPathParameters,
+  attachmentExternalLinkRequest: AttachmentExternalLinkRequest,
+  options?: SecondParameter<typeof orvalFetch<AttachmentExternalLinkResponse>>,
+) => {
+  return orvalFetch<AttachmentExternalLinkResponse>(
+    {
+      url: `/api/v1/attachments/${encodeURIComponent(String(id))}/external-link`,
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      data: attachmentExternalLinkRequest,
+    },
+    options,
+  );
+};
+/**
+ * @summary Download an attachment's stored thumbnail
+ */
+export const getAttachmentThumbnail = (
+  { id }: GetAttachmentThumbnailPathParameters,
+  options?: SecondParameter<typeof orvalFetch<Blob>>,
+) => {
+  return orvalFetch<Blob>(
+    {
+      url: `/api/v1/attachments/${encodeURIComponent(String(id))}/thumbnail`,
+      method: "GET",
+      responseType: "blob",
     },
     options,
   );
