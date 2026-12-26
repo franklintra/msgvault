@@ -495,6 +495,9 @@ func (c *Client) connectTransportOnce(ctx context.Context) (*imapclient.Client, 
 	if err != nil {
 		return nil, isRetryableTransportError(err), fmt.Errorf("dial IMAP %s: %w", addr, err)
 	}
+	if c.watchHint == nil {
+		rawConn = newStallGuardConn(rawConn)
+	}
 
 	if c.config.STARTTLS {
 		probe := &transportProbe{Conn: rawConn}
