@@ -177,8 +177,7 @@ func TestImportWhatsAppBridgeRecordsMedia(t *testing.T) {
 	assert.Equal("sticker", readBridgeMediaRow(t, st, source.ID, "WA-STICKER").mediaType)
 
 	gone := readBridgeMediaRow(t, st, source.ID, "WA-GONE")
-	assert.Equal(string(attachmentpolicy.StateUnavailable), gone.state, "media the homeserver lost is terminal")
-	assert.Equal(string(attachmentpolicy.SkipSourceUnavailable), gone.reason)
+	assert.Equal(string(attachmentpolicy.StateFailed), gone.state, "media the homeserver lost waits for a later retry")
 	big := readBridgeMediaRow(t, st, source.ID, "WA-BIG")
 	assert.Equal(string(attachmentpolicy.StateSkipped), big.state)
 	assert.Equal(string(attachmentpolicy.SkipSizeCap), big.reason)
@@ -189,7 +188,7 @@ func TestImportWhatsAppBridgeRecordsMedia(t *testing.T) {
 	assert.Zero(downloads["photo"], "no photo bytes are fetched")
 
 	// Link the photo to an external copy, then allow photos: the row gets its
-	// bytes and keeps the link. A full run never asks for the lost file again.
+	// bytes and keeps the link.
 	var photoID int64
 	require.NoError(st.DB().QueryRow(`SELECT a.id FROM attachments a JOIN messages m ON m.id = a.message_id WHERE m.source_message_id = 'WA-PHOTO'`).Scan(&photoID))
 	require.NoError(st.SetAttachmentExternalLinkContext(t.Context(), photoID, store.AttachmentExternalLink{URL: "https://photos.example.org/asset/1", Provider: "immich"}, "", ""))
@@ -202,6 +201,5 @@ func TestImportWhatsAppBridgeRecordsMedia(t *testing.T) {
 	link := store.AttachmentExternalLinkFromMetadata(photo.metadata)
 	require.NotNil(link, "media writes keep the external link")
 	assert.Equal("https://photos.example.org/asset/1", link.URL)
-	assert.Equal(1, downloads["gone"], "the unavailable file is requested once")
 	assert.Equal(1, downloads["doc"], "stored bytes are not fetched again")
 }

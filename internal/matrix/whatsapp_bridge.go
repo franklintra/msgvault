@@ -540,7 +540,7 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 		mediaOpts: ImportOptions{
 			NoMedia: opts.NoMedia, AttachmentsDir: opts.AttachmentsDir, MediaPolicy: opts.MediaPolicy,
 			MediaMutation: opts.MediaMutation, Full: opts.Full,
-			MediaDetails: whatsAppMediaDetails, MissingMediaUnavailable: true,
+			MediaDetails: whatsAppMediaDetails,
 		},
 	}
 	messages, stored, err := bridgeMessagesToRevisit(ctx, scoped, source.ID, messages, since)

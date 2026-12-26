@@ -233,8 +233,7 @@ source that `import-whatsapp --phone` uses for that number:
   the homeserver, so msgvault downloads it from there. Only the types in
   `whatsapp_bridge_media_types` (documents by default) are downloaded, up to
   `whatsapp_bridge_max_media_mb` (50 MiB by default); the other rows stay as
-  placeholders with `attachment_state = skipped`. A file the homeserver no
-  longer has (404 or 410) ends as `unavailable` and is not retried. See
+  placeholders with `attachment_state = skipped`. See
   [Linking media held elsewhere](#linking-media-held-elsewhere).
 - Reactions are imported from the bridge.
 - Edits from the original sender replace the body; replies link to the

@@ -434,11 +434,6 @@ func (imp *Importer) prepareMedia(ctx context.Context, messageID int64, content 
 		ref.State, ref.SkipReason = attachmentpolicy.StateStored, ""
 		return replace()
 	}
-	if seen && archived.State == attachmentpolicy.StateUnavailable {
-		// The source reported the media gone for good; nothing asks again.
-		ref.State, ref.SkipReason = archived.State, archived.SkipReason
-		return replace()
-	}
 	if seen && archived.State == attachmentpolicy.StateFailed {
 		ref.State, ref.SkipReason = attachmentpolicy.StateFailed, attachmentpolicy.SkipFetchFailure
 	}
@@ -540,9 +535,6 @@ func (imp *Importer) downloadMedia(ctx context.Context, messageID int64, content
 		// A redirect target never receives the token, so its 401 rejects only this file.
 		if !redirected && (errors.Is(err, mautrix.MUnknownToken) || (errors.As(err, &httpErr) && httpErr.Response != nil && httpErr.Response.StatusCode == http.StatusUnauthorized)) {
 			return fmt.Errorf("authenticate Matrix media download: %w", err)
-		}
-		if opts.MissingMediaUnavailable && errors.As(err, &httpErr) && (httpErr.IsStatus(http.StatusNotFound) || httpErr.IsStatus(http.StatusGone)) {
-			return imp.persistMediaUnavailable(ctx, messageID, ref, metadata, opts)
 		}
 		if !temporaryMediaError(err) {
 			return imp.persistMediaFailure(ctx, messageID, ref, metadata, opts)
@@ -664,22 +656,6 @@ func (imp *Importer) persistMediaFailure(ctx context.Context, messageID int64, r
 	}
 	ref.Metadata = string(encoded)
 	ref.State, ref.SkipReason = attachmentpolicy.StateFailed, attachmentpolicy.SkipFetchFailure
-	return mediaMutation(ctx, opts, func() error {
-		return imp.store.ReplaceMessageMatrixAttachments(ctx, messageID, []store.AttachmentRef{ref})
-	})
-}
-
-// persistMediaUnavailable ends an occurrence whose media the homeserver no
-// longer has. No sync or retry requests it again.
-func (imp *Importer) persistMediaUnavailable(ctx context.Context, messageID int64, ref store.AttachmentRef, metadata matrixMediaMetadata, opts ImportOptions) error {
-	*imp.mediaTransientFailures = 0
-	metadata.Attempts, metadata.RetryAfter = 0, time.Time{}
-	encoded, err := json.Marshal(metadata)
-	if err != nil {
-		return err
-	}
-	ref.Metadata = string(encoded)
-	ref.State, ref.SkipReason = attachmentpolicy.StateUnavailable, attachmentpolicy.SkipSourceUnavailable
 	return mediaMutation(ctx, opts, func() error {
 		return imp.store.ReplaceMessageMatrixAttachments(ctx, messageID, []store.AttachmentRef{ref})
 	})

@@ -174,5 +174,5 @@ func (imp *whatsAppBridgeImporter) applyTranscript(ctx context.Context, message 
 	if current == body || !strings.HasPrefix(current, whatsAppAudioLabel) {
 		return false, nil
 	}
-	return true, imp.store.ReplaceChatMessageTextContext(ctx, message.ID, body, snippet(body))
+	return true, imp.store.ReplaceChatMessageTextContext(ctx, message.ID, body, sql.NullString{String: snippet(body), Valid: true})
 }
