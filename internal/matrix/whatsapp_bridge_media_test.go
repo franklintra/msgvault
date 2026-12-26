@@ -144,7 +144,7 @@ func TestImportWhatsAppBridgeRecordsMedia(t *testing.T) {
 	defer func() { _ = bridge.Close() }()
 	attachmentsDir := t.TempDir()
 	opts := WhatsAppBridgeOptions{
-		UserID: me, now: func() time.Time { return now }, AttachmentsDir: attachmentsDir,
+		UserID: me, AttachmentsDir: attachmentsDir,
 		MediaPolicy: attachmentpolicy.Policy{MaxBytes: 1 << 20, MediaTypes: []string{"document"}},
 	}
 	sum, err := ImportWhatsAppBridge(t.Context(), st, &Runtime{Client: client}, bridge, opts)

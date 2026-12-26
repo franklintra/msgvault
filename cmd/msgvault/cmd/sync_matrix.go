@@ -156,6 +156,7 @@ func runMatrixSync(
 				bridgeSummary, bridgeErr = matrixsource.ImportWhatsAppBridge(ctx, s, runtime, bridge, matrixsource.WhatsAppBridgeOptions{
 					UserID: current.Identifier, Full: full, Progress: progress, Rooms: cfg.Matrix.Rooms, ExcludeRooms: cfg.Matrix.ExcludeRooms,
 					NoMedia: noMedia, AttachmentsDir: cfg.AttachmentsDir(), MediaPolicy: cfg.Matrix.WhatsAppBridgeMediaPolicy(current.Identifier), MediaMutation: mediaMutation,
+					TranscriptsDB: cfg.Matrix.WhatsAppTranscriptsDB,
 				})
 				importErr = errors.Join(importErr, bridgeErr)
 			}

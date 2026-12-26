@@ -23,6 +23,7 @@ var (
 	importLimit                     int
 	importDisplayName               string
 	importFull                      bool
+	importWhatsAppVoiceNotes        bool
 	importWhatsAppAfter             string
 	importWhatsAppBefore            string
 	noDefaultIdentityImportWhatsApp bool
@@ -53,6 +54,9 @@ Examples:
   msgvault import-whatsapp --phone "+447700900000" --media-dir /path/to/Media /path/to/msgstore.db
   msgvault import-whatsapp --phone "+447700900000" --after 2026-01-01 "$HOME/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite"
 
+--voice-notes imports only the audio messages that the archive lacks, as
+"[audio]" placeholders, and leaves every other message alone.
+
 --after and --before (YYYY-MM-DD, local time; after is inclusive, before is
 exclusive) limit an Apple import to that window. A later unfiltered run
 imports the rest. Android msgstore.db imports reject both flags.`,
@@ -62,7 +66,7 @@ imports the rest. Android msgstore.db imports reject both flags.`,
 				return usageErr(cmd, errors.New("--format must be database or text"))
 			}
 			if format == "text" {
-				for _, name := range []string{"contacts", "limit", "full", "after", "before", "display-name"} {
+				for _, name := range []string{"contacts", "limit", "full", "voice-notes", "after", "before", "display-name"} {
 					if cmd.Flags().Changed(name) {
 						return usageErr(cmd, fmt.Errorf("--%s is not supported with --format text", name))
 					}
@@ -89,6 +93,7 @@ imports the rest. Android msgstore.db imports reject both flags.`,
 	command.Flags().IntVar(&importLimit, "limit", 0, "limit number of messages (for testing)")
 	command.Flags().StringVar(&importDisplayName, "display-name", "", "display name for the phone owner")
 	command.Flags().BoolVar(&importFull, "full", false, "Apple only: compare every message, including chats unchanged since the last import")
+	command.Flags().BoolVar(&importWhatsAppVoiceNotes, "voice-notes", false, "Apple only: import only missing voice notes, as [audio] placeholders")
 	command.Flags().StringVar(&importWhatsAppAfter, "after", "", "only Apple messages on or after this date (YYYY-MM-DD)")
 	command.Flags().StringVar(&importWhatsAppBefore, "before", "", "only Apple messages before this date (YYYY-MM-DD)")
 	command.Flags().BoolVar(&noDefaultIdentityImportWhatsApp, "no-default-identity", false, noDefaultIdentityHelp)
@@ -172,6 +177,7 @@ func runWhatsAppImport(cmd *cobra.Command, sourcePath string) error {
 	opts.AttachmentsDir = cfg.AttachmentsDir()
 	opts.Limit = importLimit
 	opts.Full = importFull
+	opts.VoiceNotesOnly = importWhatsAppVoiceNotes
 	opts.After = after
 	opts.Before = before
 

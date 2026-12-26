@@ -377,6 +377,8 @@ type WhatsAppBridgeOptions struct {
 	AttachmentsDir      string
 	MediaPolicy         attachmentpolicy.Policy
 	MediaMutation       func(context.Context, func() error) error
+	// TranscriptsDB is an optional SQLite file with the text of voice notes.
+	TranscriptsDB string
 }
 
 // WhatsAppBridgeSummary counts one bridge import across its logins.
@@ -412,6 +414,8 @@ type whatsAppBridgeImporter struct {
 	mediaOpts  ImportOptions
 	mediaSum   *ImportSummary
 	rosters    map[id.RoomID]int
+	// transcripts is nil when no transcript file is configured or readable.
+	transcripts *whatsAppTranscripts
 }
 
 // ImportWhatsAppBridge archives the bridged WhatsApp chats of opts.UserID
@@ -428,6 +432,14 @@ func ImportWhatsAppBridge(ctx context.Context, s *store.Store, runtime *Runtime,
 	snap, err := bridge.snapshot(ctx, opts.UserID, rooms)
 	if err != nil {
 		return nil, err
+	}
+	var transcripts *whatsAppTranscripts
+	if opts.TranscriptsDB != "" {
+		// Messages matter more than their transcripts: archive them anyway.
+		if transcripts, err = loadWhatsAppTranscripts(ctx, opts.TranscriptsDB); err != nil {
+			slog.Warn("WhatsApp transcripts unavailable", "error", err)
+			transcripts = nil
+		}
 	}
 	sum := &WhatsAppBridgeSummary{}
 	var failures []error
@@ -452,7 +464,7 @@ func ImportWhatsAppBridge(ctx context.Context, s *store.Store, runtime *Runtime,
 				messages = append(messages, msg)
 			}
 		}
-		err = importWhatsAppBridgeLogin(ctx, s, runtime, bridge, snap, login, source, messages, since, opts, sum)
+		err = importWhatsAppBridgeLogin(ctx, s, runtime, bridge, snap, login, source, messages, since, transcripts, opts, sum)
 		switch {
 		case errors.Is(err, store.ErrSyncAlreadyActive):
 			sum.LoginsBusy++
@@ -482,7 +494,11 @@ func whatsAppBridgeSource(ctx context.Context, s *store.Store, phone string) (*s
 	return source, nil
 }
 
-func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Runtime, bridge *WhatsAppBridge, snap *bridgeSnapshot, login bridgeLogin, source *store.Source, messages []bridgeMessage, since time.Time, opts WhatsAppBridgeOptions, total *WhatsAppBridgeSummary) (err error) {
+func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Runtime, bridge *WhatsAppBridge, snap *bridgeSnapshot, login bridgeLogin, source *store.Source, messages []bridgeMessage, since time.Time, transcripts *whatsAppTranscripts, opts WhatsAppBridgeOptions, total *WhatsAppBridgeSummary) (err error) {
+	state, err := loadWhatsAppBridgeState(ctx, s, source.ID)
+	if err != nil {
+		return err
+	}
 	syncID, err := s.StartSyncContext(ctx, source.ID, WhatsAppBridgeSyncType)
 	if err != nil {
 		return err
@@ -519,7 +535,7 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 	imp := &whatsAppBridgeImporter{
 		store: scoped, client: runtime.Client, runtime: runtime, bridge: bridge, snap: snap, login: login,
 		sourceID: source.ID, selfID: selfID, people: map[string]int64{login.Phone: selfID},
-		convs: map[string]int64{}, sum: sum, mediaSum: mediaSum,
+		convs: map[string]int64{}, sum: sum, mediaSum: mediaSum, transcripts: transcripts,
 		media: NewImporter(scoped, runtime), rosters: map[id.RoomID]int{},
 		mediaOpts: ImportOptions{
 			NoMedia: opts.NoMedia, AttachmentsDir: opts.AttachmentsDir, MediaPolicy: opts.MediaPolicy,
@@ -546,6 +562,12 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 	if err := imp.retryArchivedMedia(ctx); err != nil {
 		return err
 	}
+	if opts.Full {
+		state.TranscriptRev = 0
+	}
+	if state.TranscriptRev, err = imp.applyTranscripts(ctx, state.TranscriptRev); err != nil {
+		return err
+	}
 	pending, failed, err := scoped.MatrixOutstandingMedia(ctx, source.ID, nil, nil)
 	if err != nil {
 		return err
@@ -561,7 +583,11 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 	if err := scoped.UpdateSyncCheckpointContext(ctx, syncID, checkpoint()); err != nil {
 		return err
 	}
-	return scoped.CompleteSyncAndPreserveSourceCursorContext(ctx, syncID, source.ID, "")
+	cursor, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return scoped.CompleteSyncAndPreserveSourceCursorContext(ctx, syncID, source.ID, string(cursor))
 }
 
 // retryArchivedMedia retries media from the saved event, as the Matrix importer
@@ -701,6 +727,7 @@ func (imp *whatsAppBridgeImporter) importMessage(ctx context.Context, msg bridge
 			body = editedBody(evt, edit.Content.AsMessage().NewContent)
 		}
 	}
+	body = imp.transcripts.transcribedBody(msg.WAID, content, body)
 	if strings.TrimSpace(body) == "" {
 		imp.sum.MessagesSkipped++
 		return nil

@@ -226,7 +226,7 @@ func (imp *Importer) importApple(
 		return nil, err
 	}
 	var previousMarkers map[int64]string
-	if !opts.Full && markersAvailable {
+	if !opts.Full && !opts.VoiceNotesOnly && markersAvailable {
 		previousMarkers, err = imp.previousAppleChatMarkers(ctx, source, syncID, importContext)
 		if err != nil {
 			return nil, err
@@ -367,7 +367,7 @@ func (imp *Importer) importApple(
 			var stanzaIDs []string
 			for _, sourceMessage := range messages {
 				if appleMessageInWindow(sourceMessage, opts) &&
-					isImportableAppleMessage(sourceMessage, duplicateStanzas) {
+					importsAppleMessage(sourceMessage, duplicateStanzas, opts) {
 					stanzaIDs = append(stanzaIDs, sourceMessage.StanzaID)
 				}
 			}
@@ -388,9 +388,18 @@ func (imp *Importer) importApple(
 					continue
 				}
 				summary.MessagesProcessed++
-				if !isImportableAppleMessage(sourceMessage, duplicateStanzas) {
+				if !importsAppleMessage(sourceMessage, duplicateStanzas, opts) {
 					summary.MessagesSkipped++
 					continue
+				}
+				if opts.VoiceNotesOnly {
+					// The archived copy may already hold a transcript, or
+					// come from another importer.
+					if _, archived := stored[sourceMessage.StanzaID]; archived {
+						summary.MessagesSkipped++
+						continue
+					}
+					sourceMessage.Text = sql.NullString{String: appleVoiceNoteBody, Valid: true}
 				}
 				if sourceMessage.QuotedStanzaID != "" {
 					quotedMessages = append(quotedMessages, sourceMessage)
@@ -490,7 +499,7 @@ func (imp *Importer) importApple(
 		// A chat cut short by --limit may still hold unread changes. A date
 		// window leaves older messages unwritten on purpose, so those chats
 		// stay unmarked and a later unfiltered run still imports them.
-		windowed := !opts.After.IsZero() || !opts.Before.IsZero()
+		windowed := !opts.After.IsZero() || !opts.Before.IsZero() || opts.VoiceNotesOnly
 		if marker != "" && !windowed && (totalLimit == 0 || totalAdded < totalLimit) {
 			nextMarkers[chat.RowID] = marker
 		}
@@ -906,6 +915,20 @@ func isImportableAppleMessage(message appleMessage, duplicateStanzas map[string]
 	}
 	_, duplicate := duplicateStanzas[message.StanzaID]
 	return !duplicate
+}
+
+// Voice notes are audio messages without text; iOS uses type 3 for them.
+const (
+	appleAudioMessageType = 3
+	appleVoiceNoteBody    = "[audio]"
+)
+
+// importsAppleMessage is the row filter of the selected import mode.
+func importsAppleMessage(message appleMessage, duplicateStanzas map[string]struct{}, opts ImportOptions) bool {
+	if opts.VoiceNotesOnly {
+		return message.MessageType == appleAudioMessageType && strings.TrimSpace(message.StanzaID) != ""
+	}
+	return isImportableAppleMessage(message, duplicateStanzas)
 }
 
 func appleMessageTimestamp(value appleTimestampValue) sql.NullTime {

@@ -118,6 +118,11 @@ type ImportOptions struct {
 	// change markers match the last successful import.
 	Full bool
 
+	// VoiceNotesOnly makes an Apple import store only the audio messages that
+	// the archive lacks, as "[audio]" placeholders that a transcript can
+	// fill later. Text messages are left alone.
+	VoiceNotesOnly bool
+
 	// After and Before restrict an Apple import to messages sent at or after
 	// After and before Before (zero = unbounded). Messages outside the window
 	// are neither written nor removed. The Android importer rejects them.

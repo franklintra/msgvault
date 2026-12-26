@@ -1823,6 +1823,7 @@ max_media_mb = 250                # per-file download cap (MiB)
 whatsapp_bridge_db = ""           # mautrix-whatsapp database; empty = off
 whatsapp_bridge_media_types = ["document"]  # bridged media types to download
 whatsapp_bridge_max_media_mb = 50 # per-file cap for bridged media (MiB)
+whatsapp_transcripts_db = ""      # voice note transcripts written by another program; empty = off
 
 # [matrix.accounts_config."@archive:example.org"]
 # media = false
@@ -1843,6 +1844,7 @@ whatsapp_bridge_max_media_mb = 50 # per-file cap for bridged media (MiB)
 | `whatsapp_bridge_db` | — | SQLite database of a local mautrix-whatsapp bridge; its portal rooms are archived into native `whatsapp` sources instead of as Matrix rooms (see [Matrix](/docs/usage/matrix/#whatsapp-through-mautrix-whatsapp)) |
 | `whatsapp_bridge_media_types` | `["document"]` | Bridged media types whose bytes are downloaded: `image`, `video`, `gif`, `audio`, `voice_note`, `document`, `sticker`. Other media keep a row without bytes. `[]` downloads none |
 | `whatsapp_bridge_max_media_mb` | `50` | Per-file download cap in MiB for bridged media. `media`, `media_scope` and `accounts_config` also apply; `media_max_participants` does not |
+| `whatsapp_transcripts_db` | — | SQLite file in which another program publishes the text of WhatsApp voice notes (see [Matrix](/docs/usage/matrix/#voice-note-transcripts)) |
 
 ### `[telegram]`
 

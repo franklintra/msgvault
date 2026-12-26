@@ -2044,6 +2044,10 @@ type MatrixConfig struct {
 	WhatsAppBridgeMediaTypes []string `toml:"whatsapp_bridge_media_types"`
 	// WhatsAppBridgeMaxMediaMB caps each bridged download in MiB (0 = 50).
 	WhatsAppBridgeMaxMediaMB int `toml:"whatsapp_bridge_max_media_mb"`
+	// WhatsAppTranscriptsDB is a SQLite file in which another program
+	// publishes the text of WhatsApp voice notes. Bridge syncs put it in the
+	// message bodies. Empty disables it.
+	WhatsAppTranscriptsDB string `toml:"whatsapp_transcripts_db"`
 }
 
 // DefaultWhatsAppBridgeMaxMediaBytes caps bridged WhatsApp downloads when
