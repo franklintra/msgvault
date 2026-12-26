@@ -43,14 +43,17 @@ type MaintenanceReport struct {
 	WALBytesAfter      int64
 }
 
-// RunDailyMaintenance refreshes SQLite planner statistics and truncates the
-// WAL, retrying the checkpoint while readers keep it busy. It returns an
+// RunDailyMaintenance deletes repeated sync errors, refreshes SQLite planner
+// statistics and truncates the WAL, retrying the checkpoint while readers keep it busy. It returns an
 // error when checkpoint attempts fail or ctx is cancelled; an optimize failure
 // is reported in the result. A no-op for PostgreSQL and read-only stores.
 func (s *Store) RunDailyMaintenance(ctx context.Context) (MaintenanceReport, error) {
 	var report MaintenanceReport
 	if s.IsPostgreSQL() || s.readOnly {
 		return report, nil
+	}
+	if _, err := s.PruneRepeatedSyncItemsContext(ctx); err != nil {
+		slog.Warn("prune repeated sync errors", "error", err)
 	}
 	report.OptimizeErr = s.optimizeSQLiteWithin(ctx, dailyOptimizeTimeout, true)
 	logSQLiteOptimizeError("daily maintenance", report.OptimizeErr)
