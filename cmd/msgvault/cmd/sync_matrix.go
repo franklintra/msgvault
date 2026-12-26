@@ -155,6 +155,7 @@ func runMatrixSync(
 					UserID: current.Identifier, Full: full, Progress: progress,
 					NoMedia: noMedia, AttachmentsDir: cfg.AttachmentsDir(),
 					MediaPolicy: cfg.Matrix.WhatsAppBridgeMediaPolicy(current.Identifier), MediaMutation: mediaMutation,
+					TranscriptsDB: cfg.Matrix.WhatsAppTranscriptsDB,
 				})
 				importErr = errors.Join(importErr, bridgeErr)
 			}

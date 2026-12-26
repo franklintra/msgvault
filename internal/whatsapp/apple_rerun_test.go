@@ -638,3 +638,42 @@ func TestImportAndroidRejectsDateWindow(t *testing.T) {
 	assert.Contains(t, err.Error(), "only supported for Apple")
 	assertStoreCount(t, st.DB(), "messages", 0)
 }
+
+func TestImportAppleVoiceNotesOnly(t *testing.T) {
+	assert := assert.New(t)
+	require := require.New(t)
+	path := createAppleChatFixture(t)
+	execAppleFixture(t, path, `
+		INSERT INTO ZWAMESSAGE VALUES
+			(20, 1, NULL, 'voice-in', 0, 700000020, NULL, 3, '15555550101@s.whatsapp.net'),
+			(21, 1, NULL, 'voice-out', 1, 700000021, NULL, 3, ''),
+			(22, 2, 10, '  ', 0, 700000022, NULL, 3, '120363000000000000@g.us');`)
+	st := testutil.NewTestStore(t)
+	opts := DefaultOptions()
+	opts.Phone = "+15555550100"
+	_, err := NewImporter(st, nil).Import(t.Context(), path, opts)
+	require.NoError(err)
+	texts := appleStoredSourceIDs(t, st)
+	assert.NotContains(texts, "voice-in", "a normal import skips audio")
+
+	opts.VoiceNotesOnly = true
+	sum, err := NewImporter(st, nil).Import(t.Context(), path, opts)
+	require.NoError(err)
+	assert.Equal(int64(2), sum.MessagesAdded, "unchanged chats are read too")
+	assert.Zero(sum.MessagesUpdated)
+	assert.ElementsMatch(append(texts, "voice-in", "voice-out"), appleStoredSourceIDs(t, st))
+	var id int64
+	var body string
+	require.NoError(st.DB().QueryRow(`SELECT m.id, b.body_text FROM messages m JOIN message_bodies b ON b.message_id = m.id
+		WHERE m.source_message_id = 'voice-in'`).Scan(&id, &body))
+	assert.Equal("[audio]", body)
+
+	// A transcript written since then survives another run.
+	require.NoError(st.ReplaceChatMessageTextContext(t.Context(), id, "[audio] salut", sql.NullString{String: "[audio] salut", Valid: true}))
+	sum, err = NewImporter(st, nil).Import(t.Context(), path, opts)
+	require.NoError(err)
+	assert.Zero(sum.MessagesAdded + sum.MessagesUpdated)
+	body, err = st.GetMessageBodyText(t.Context(), id)
+	require.NoError(err)
+	assert.Equal("[audio] salut", body)
+}

@@ -3124,6 +3124,7 @@ You must pass `--phone` in E.164 format, for example `+447700900000`.
 | `--before` | No | Apple only: import messages before this date (`YYYY-MM-DD`, local time) |
 | `--display-name` | No | Database only: display name for the phone owner |
 | `--full` | No | Apple only: compare every message, including chats unchanged since the last import |
+| `--voice-notes` | No | Apple only: import only the voice notes that the archive lacks, as `[audio]` placeholders |
 | `--no-default-identity` | No | Do not auto-confirm the phone number as this source's "me" identity |
 
 Android `msgstore.db` imports return an error if you set `--after` or

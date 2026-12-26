@@ -368,6 +368,8 @@ type WhatsAppBridgeOptions struct {
 	// MediaPolicy decides which media types and sizes are downloaded.
 	MediaPolicy   attachmentpolicy.Policy
 	MediaMutation func(context.Context, func() error) error
+	// TranscriptsDB is an optional SQLite file with the text of voice notes.
+	TranscriptsDB string
 	Progress      func(string)
 	now           func() time.Time
 }
@@ -401,6 +403,8 @@ type whatsAppBridgeImporter struct {
 	media     *Importer
 	mediaOpts ImportOptions
 	mediaSum  *ImportSummary
+	// transcripts is nil when no transcript file is configured or readable.
+	transcripts *whatsAppTranscripts
 }
 
 // ImportWhatsAppBridge archives the bridged WhatsApp chats of opts.UserID
@@ -441,6 +445,14 @@ func ImportWhatsAppBridge(ctx context.Context, s *store.Store, runtime *Runtime,
 	if err != nil {
 		return nil, err
 	}
+	var transcripts *whatsAppTranscripts
+	if opts.TranscriptsDB != "" {
+		// Messages matter more than their transcripts: archive them anyway.
+		if transcripts, err = loadWhatsAppTranscripts(ctx, opts.TranscriptsDB); err != nil {
+			slog.Warn("WhatsApp transcripts unavailable", "error", err)
+			transcripts = nil
+		}
+	}
 	sum := &WhatsAppBridgeSummary{}
 	var failures []error
 	for _, login := range snap.logins {
@@ -455,7 +467,7 @@ func ImportWhatsAppBridge(ctx context.Context, s *store.Store, runtime *Runtime,
 				messages = append(messages, msg)
 			}
 		}
-		err := importWhatsAppBridgeLogin(ctx, s, runtime, bridge, snap, login, source, messages, opts, sum)
+		err := importWhatsAppBridgeLogin(ctx, s, runtime, bridge, snap, login, source, messages, transcripts, opts, sum)
 		switch {
 		case errors.Is(err, store.ErrSyncAlreadyActive):
 			sum.LoginsBusy++
@@ -474,7 +486,7 @@ func ImportWhatsAppBridge(ctx context.Context, s *store.Store, runtime *Runtime,
 	return sum, errors.Join(failures...)
 }
 
-func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Runtime, bridge *WhatsAppBridge, snap *bridgeSnapshot, login bridgeLogin, source *store.Source, messages []bridgeMessage, opts WhatsAppBridgeOptions, total *WhatsAppBridgeSummary) (err error) {
+func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Runtime, bridge *WhatsAppBridge, snap *bridgeSnapshot, login bridgeLogin, source *store.Source, messages []bridgeMessage, transcripts *whatsAppTranscripts, opts WhatsAppBridgeOptions, total *WhatsAppBridgeSummary) (err error) {
 	var state whatsAppBridgeState
 	if previous, err := s.GetLastSuccessfulSyncByType(ctx, source.ID, WhatsAppBridgeSyncType); err == nil && previous.CursorAfter.Valid && previous.CursorAfter.String != "" {
 		if err := json.Unmarshal([]byte(previous.CursorAfter.String), &state); err != nil {
@@ -516,7 +528,7 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 	imp := &whatsAppBridgeImporter{
 		store: scoped, client: runtime.Client, bridge: bridge, snap: snap, login: login,
 		sourceID: source.ID, selfID: selfID, people: map[string]int64{login.Phone: selfID},
-		convs: map[string]int64{}, sum: sum,
+		convs: map[string]int64{}, sum: sum, transcripts: transcripts,
 		media: NewImporter(scoped, runtime), mediaSum: mediaSum,
 		mediaOpts: ImportOptions{
 			NoMedia: opts.NoMedia, AttachmentsDir: opts.AttachmentsDir, MediaPolicy: opts.MediaPolicy,
@@ -547,6 +559,12 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 		}
 	}
 	if err := imp.backfillMedia(ctx, opts.Full || state.MediaDiscoveryVersion < whatsAppBridgeMediaDiscoveryVersion); err != nil {
+		return err
+	}
+	if opts.Full {
+		state.TranscriptRev = 0
+	}
+	if state.TranscriptRev, err = imp.applyTranscripts(ctx, state.TranscriptRev); err != nil {
 		return err
 	}
 	if sum.MessagesAdded+sum.MessagesUpdated+sum.MessagesDeleted > 0 {
@@ -624,6 +642,7 @@ func (imp *whatsAppBridgeImporter) importMessage(ctx context.Context, msg bridge
 			body = editedBody(evt, edit.Content.AsMessage().NewContent)
 		}
 	}
+	body = imp.transcripts.transcribedBody(msg.WAID, content, body)
 	if strings.TrimSpace(body) == "" {
 		imp.sum.MessagesSkipped++
 		return nil

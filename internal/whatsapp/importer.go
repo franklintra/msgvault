@@ -53,6 +53,9 @@ func (imp *Importer) Import(ctx context.Context, waDBPath string, opts ImportOpt
 	if !opts.After.IsZero() || !opts.Before.IsZero() {
 		return nil, errors.New("--after and --before are only supported for Apple ChatStorage.sqlite imports")
 	}
+	if opts.VoiceNotesOnly {
+		return nil, errors.New("--voice-notes is only supported for Apple ChatStorage.sqlite imports")
+	}
 
 	// Keep the detailed Android schema checks for compatibility with the
 	// existing importer error handling.

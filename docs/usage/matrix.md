@@ -250,6 +250,31 @@ adds the media rows from the stored raw events, then downloads what the
 policy keeps. A `--full` run scans again, which also downloads types added to
 `whatsapp_bridge_media_types` later.
 
+### Voice note transcripts
+
+msgvault does not transcribe bridged voice notes, but it can store transcripts
+that another program writes. Point `whatsapp_transcripts_db` at a SQLite file
+with this table:
+
+```sql
+CREATE TABLE transcripts (
+  message_id TEXT PRIMARY KEY, -- WhatsApp message ID
+  text       TEXT NOT NULL,
+  rev        INTEGER NOT NULL  -- must grow with every insert or change
+);
+```
+
+Each Matrix sync writes the text after the label, as `[audio] text`, so voice
+notes read, search and embed like other messages. A transcript that exists
+before its message is applied when the message arrives; a later one updates the
+archived message. `sync-matrix --full` applies every transcript again. Only
+messages whose body starts with `[audio]` are changed. A missing file is
+logged and does not stop the sync.
+
+`import-whatsapp --voice-notes` adds the voice notes of an Apple
+`ChatStorage.sqlite` as `[audio]` placeholders, so that transcripts can also
+fill the history from before the bridge.
+
 ### Linking media held elsewhere
 
 A photo or video that msgvault keeps only as a placeholder can point to a

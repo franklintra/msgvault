@@ -27,6 +27,8 @@ const whatsAppBridgeMediaDiscoveryVersion = 1
 // whatsAppBridgeState is the cursor a bridge sync run records on completion.
 type whatsAppBridgeState struct {
 	MediaDiscoveryVersion int `json:"media_discovery_version,omitzero"`
+	// TranscriptRev is the last voice note transcript already applied.
+	TranscriptRev int64 `json:"transcript_rev,omitzero"`
 }
 
 // whatsAppMediaDetails gives a bridged media row its WhatsApp media type and
