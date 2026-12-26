@@ -54,6 +54,16 @@ describe('ChatThread', () => {
     expect(onSelect).toHaveBeenCalledTimes(3);
   });
 
+  it('shows the thumbnail of media kept in another system and opens the copy', () => {
+    const copy = { id: 5, filename: 'IMG_1.jpg', mimeType: 'image/jpeg', sizeBytes: 10, stored: false, mediaType: 'image', state: 'skipped', externalUrl: 'https://photos.example.org/a', hasThumbnail: true } as ArchiveAttachment;
+    const lost = { id: 6, filename: 'old.pdf', mimeType: 'application/pdf', sizeBytes: 10, stored: false, mediaType: 'document', state: 'unavailable' } as ArchiveAttachment;
+    const { container } = render(ChatThread, { messages: [bubble(1, { attachments: [copy, lost] })], activeId: 1 });
+    expect(screen.getByRole('link', { name: 'Open the copy of IMG_1.jpg' }).getAttribute('href')).toBe('https://photos.example.org/a');
+    expect(container.querySelector('img.copy')?.getAttribute('src')).toBe('/api/v1/attachments/5/thumbnail');
+    expect(screen.getByText('No longer available')).toBeTruthy();
+    expect(container.querySelectorAll('.file')).toHaveLength(1);
+  });
+
   it('keeps a silent recipient reachable', async () => {
     const onOpenPerson = vi.fn();
     const recipients = [{ display: 'Bea <+15550111>', participantID: 21 }, { display: 'You', participantID: 99 }];
