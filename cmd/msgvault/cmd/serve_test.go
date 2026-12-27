@@ -3622,6 +3622,10 @@ func TestScheduledSyncPreemptibleRequiresResumableSources(t *testing.T) {
 	assert.False(scheduledSyncPreemptible(t.Context(), st.Store, imap.Identifier, testDiscardLogger()), "IMAP uses a full pass with non-resumable offsets")
 	assert.True(scheduledSyncPreemptible(t.Context(), st.Store, teams.Identifier, testDiscardLogger()), "Teams sync does not run archive repair")
 	assert.True(scheduledSyncPreemptible(t.Context(), st.Store, "new-reader@example.test", testDiscardLogger()), "missing source rows use the resumable Gmail fallback")
+
+	assert.Equal(imapHoldLimit, scheduledSyncHoldLimit(t.Context(), st.Store, imap.Identifier), "a slow IMAP pass cannot hold the queue without end")
+	assert.Zero(scheduledSyncHoldLimit(t.Context(), st.Store, gmail.Identifier), "archive repair must finish")
+	assert.Zero(scheduledSyncHoldLimit(t.Context(), st.Store, "new-reader@example.test"))
 }
 
 func TestScheduledDiscordGuildFailureDoesNotBlockLaterGuild(t *testing.T) {

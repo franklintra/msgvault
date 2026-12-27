@@ -3059,6 +3059,75 @@ func TestNonPreemptibleAccountCompletesWithQueuedWork(t *testing.T) {
 	})
 }
 
+func TestProtectedAccountYieldsAtHoldLimit(t *testing.T) {
+	const limit = 10 * time.Minute
+	for _, test := range []struct {
+		name       string
+		withWaiter bool
+		wantOrder  []string
+	}{
+		{"waiter", true, []string{"imap", "waiter", "imap"}},
+		{"no waiter", false, []string{"imap"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				require := require.New(t)
+				assert := assert.New(t)
+
+				var mu sync.Mutex
+				var order []string
+				var waiterStarted time.Time
+				s := New(func(ctx context.Context, email string) error {
+					mu.Lock()
+					order = append(order, email)
+					first := len(order) == 1
+					if email == "waiter" {
+						waiterStarted = time.Now()
+					}
+					mu.Unlock()
+					if !first {
+						return nil
+					}
+					select {
+					case <-time.After(3 * limit):
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}).WithWorkTracker(newSerialWorkTracker()).
+					WithAccountPreemptionPolicy(func(email string) bool { return email != "imap" }).
+					WithAccountHoldLimit(func(string) time.Duration { return limit })
+				defer func() { <-s.Stop().Done() }()
+				require.NoError(s.AddAccount("imap", "0 0 1 1 *"))
+				require.NoError(s.AddAccount("waiter", "0 0 1 1 *"))
+
+				started := time.Now()
+				go s.onAccountTick("imap")
+				synctest.Wait()
+				if test.withWaiter {
+					go s.onAccountTick("waiter")
+				}
+				time.Sleep(limit - time.Second)
+				synctest.Wait()
+				mu.Lock()
+				assert.Equal([]string{"imap"}, order, "the pass keeps the gate before the limit")
+				mu.Unlock()
+
+				time.Sleep(3 * limit)
+				synctest.Wait()
+				mu.Lock()
+				defer mu.Unlock()
+				assert.Equal(test.wantOrder, order)
+				if test.withWaiter {
+					held := waiterStarted.Sub(started)
+					assert.GreaterOrEqual(held, limit)
+					assert.LessOrEqual(held, limit+3*yieldPollInterval)
+				}
+			})
+		})
+	}
+}
+
 func TestPreemptedAccountErrorQueuesFollowUpAndPreservesError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		require := require.New(t)

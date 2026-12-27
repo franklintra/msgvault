@@ -134,6 +134,7 @@ type Scheduler struct {
 	logger                  *slog.Logger
 	work                    WorkTracker
 	accountPreemptionPolicy func(string) bool
+	accountHoldLimit        func(string) time.Duration
 	runWrapper              func(func(context.Context) error) func(context.Context) error
 	accountWakeSync         SyncFunc
 	accounts                map[string]*accountRegistration
@@ -278,6 +279,17 @@ func (s *Scheduler) WithYieldPollInterval(interval time.Duration) *Scheduler {
 func (s *Scheduler) WithAccountPreemptionPolicy(policy func(string) bool) *Scheduler {
 	s.mu.Lock()
 	s.accountPreemptionPolicy = policy
+	s.mu.Unlock()
+	return s
+}
+
+// WithAccountHoldLimit bounds how long an account sync that the preemption
+// policy protects may hold the work gate while other scheduled runs wait. After
+// that it yields like any other run and is queued again behind them. A zero
+// duration, or no function, lets the pass finish.
+func (s *Scheduler) WithAccountHoldLimit(limit func(string) time.Duration) *Scheduler {
+	s.mu.Lock()
+	s.accountHoldLimit = limit
 	s.mu.Unlock()
 	return s
 }
@@ -634,9 +646,16 @@ func (s *Scheduler) runAccountPass(email string, registration *accountRegistrati
 
 	s.mu.RLock()
 	preemptionPolicy := s.accountPreemptionPolicy
+	holdLimit := s.accountHoldLimit
 	s.mu.RUnlock()
 	preemptible := preemptionPolicy == nil || preemptionPolicy(email)
-	runCtx, endRun := s.jobContext("sync "+email, preemptible, false, 0)
+	holdFor := s.preemptAfter
+	if !preemptible && holdLimit != nil {
+		if limit := holdLimit(email); limit > 0 {
+			preemptible, holdFor = true, limit
+		}
+	}
+	runCtx, endRun := s.cooperativeJobContext(s.ctx, "sync "+email, preemptible, false, 0, holdFor)
 	err := s.wrapRun(func(ctx context.Context) error { return run(ctx, email) })(runCtx)
 	endRun()
 	yielded := yieldedToWaiter(runCtx) || jobctx.PreemptionRequested(runCtx)
@@ -1105,15 +1124,15 @@ const preemptAfter = time.Minute
 // jobctx.ErrRunBudgetExceeded. Other jobs keep their own runtime budgets. The
 // returned stop function must be called when the job finishes.
 func (s *Scheduler) jobContext(label string, preemptible, cooperative bool, maxRuntime time.Duration) (context.Context, func()) {
-	return s.cooperativeJobContext(s.ctx, label, preemptible, cooperative, maxRuntime)
+	return s.cooperativeJobContext(s.ctx, label, preemptible, cooperative, maxRuntime, s.preemptAfter)
 }
 
 // CooperativeJobContext gives daemon-owned work the same yield policy as scheduled jobs.
 func (s *Scheduler) CooperativeJobContext(ctx context.Context, label string) (context.Context, func()) {
-	return s.cooperativeJobContext(ctx, label, true, true, 0)
+	return s.cooperativeJobContext(ctx, label, true, true, 0, s.preemptAfter)
 }
 
-func (s *Scheduler) cooperativeJobContext(parent context.Context, label string, preemptible, cooperative bool, maxRuntime time.Duration) (context.Context, func()) {
+func (s *Scheduler) cooperativeJobContext(parent context.Context, label string, preemptible, cooperative bool, maxRuntime, preemptWait time.Duration) (context.Context, func()) {
 	started := time.Now()
 	baseCtx, cancelShutdown := context.WithCancel(parent)
 	stopShutdown := context.AfterFunc(s.ctx, cancelShutdown)
@@ -1131,7 +1150,6 @@ func (s *Scheduler) cooperativeJobContext(parent context.Context, label string, 
 	if pollInterval <= 0 {
 		pollInterval = yieldPollInterval
 	}
-	preemptWait := s.preemptAfter
 	if preemptWait <= 0 {
 		preemptWait = preemptAfter
 	}

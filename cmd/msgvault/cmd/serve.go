@@ -545,6 +545,9 @@ func runServe(cmd *cobra.Command, args []string) error {
 	sched.WithAccountPreemptionPolicy(func(identifier string) bool {
 		return scheduledSyncPreemptible(ctx, s, identifier, logger)
 	})
+	sched.WithAccountHoldLimit(func(identifier string) time.Duration {
+		return scheduledSyncHoldLimit(ctx, s, identifier)
+	})
 	cardDAVController, err := api.NewCardDAVController(cfg, s, logger)
 	if err != nil {
 		return fmt.Errorf("configure CardDAV: %w", err)
@@ -5227,6 +5230,26 @@ func scheduledSyncPreemptible(ctx context.Context, s *store.Store, identifier st
 		}
 	}
 	return true
+}
+
+// imapHoldLimit is how long a scheduled IMAP pass may keep other scheduled
+// syncs waiting. A pass over a slow server can take hours. An interrupted pass
+// keeps the messages it stored, and the next pass skips them.
+const imapHoldLimit = 10 * time.Minute
+
+// scheduledSyncHoldLimit bounds account dispatches that hold only IMAP sources.
+// Archive repair restarts from its first row, so those dispatches stay unbounded.
+func scheduledSyncHoldLimit(ctx context.Context, s *store.Store, identifier string) time.Duration {
+	sources, _, err := findScheduledSyncSources(ctx, s, identifier)
+	if err != nil || len(sources) == 0 {
+		return 0
+	}
+	for _, source := range sources {
+		if source.SourceType != sourceTypeIMAP {
+			return 0
+		}
+	}
+	return imapHoldLimit
 }
 
 // newDaemonGmailClient reuses source-bound credentials without interactive reauth.
