@@ -53,6 +53,8 @@ var stableToolDiscoveryDefinition = readDefinition(
 type toolDiscovery struct {
 	definitions      []toolDefinition
 	discoverFamilies func(context.Context) *ArchiveFamilies
+	// unpublished names definitions that the session does not list.
+	unpublished []string
 }
 
 func authorizedOperationCatalog(opts ServeOptions, allowWrites bool) []toolDefinition {
@@ -75,10 +77,10 @@ func (h *handlers) searchTools(ctx context.Context, req toolRequest) (*toolResul
 	definitions := slices.DeleteFunc(slices.Clone(h.toolDiscovery.definitions), func(d toolDefinition) bool {
 		return !families.allows(d.name)
 	})
-	return discoverTools(definitions, query, limit)
+	return discoverTools(definitions, query, limit, h.toolDiscovery.unpublished...)
 }
 
-func discoverTools(definitions []toolDefinition, query string, limit int) (*toolResult, error) {
+func discoverTools(definitions []toolDefinition, query string, limit int, unpublished ...string) (*toolResult, error) {
 	root := &cobra.Command{Use: "msgvault"}
 	byName := make(map[string]toolDefinition, len(definitions))
 	for _, definition := range definitions {
@@ -100,6 +102,9 @@ func discoverTools(definitions []toolDefinition, query string, limit int) (*tool
 	}
 	for _, match := range ranked[:min(limit, len(ranked))] {
 		definition := byName[strings.TrimPrefix(match.Command, root.Name()+" ")]
+		if slices.Contains(unpublished, definition.name) {
+			definition.description = unpublishedToolNote(definition.name) + definition.description
+		}
 		response.Results = append(response.Results, discoveryResult(definition))
 	}
 	return jsonResult(response)

@@ -85,6 +85,10 @@ Add to Claude Desktop config:
 			return usageErr(cmd, errors.New("delegated MCP supports stdio only"))
 		}
 		cfg := state.cfg
+		publishedTools, err := mcpPublishedTools(cmd)
+		if err != nil {
+			return usageErr(cmd, err)
+		}
 		httpAddr, inboundKey, err := prepareMCPHTTP(cmd, cfg)
 		if err != nil {
 			return usageErr(cmd, err)
@@ -122,6 +126,8 @@ Add to Claude Desktop config:
 			opts = daemonMCPServeOptions(ctx, st, state)
 		}
 		applyMCPWriteFlags(cmd, "", &opts)
+		opts.PublishedTools = publishedTools
+		opts.Compact, _ = cmd.Flags().GetBool("compact")
 
 		if httpAddr != "" {
 			return serveMCPHTTPWithOptions(ctx, opts, mcpserver.HTTPOptions{
@@ -488,6 +494,7 @@ func init() {
 			"--allow-profile-writes, identity decisions, identity scoring, person merges, CardDAV writes, calendar writes, source writes, delivery-policy writes, people sweep runs, and Kata issue writes enabled "+
 			"with their separate opt-ins; enable it only for trusted, authenticated clients.")
 	addMCPWriteFlags(mcpCmd, "")
+	addMCPContextFlags(mcpCmd)
 	_ = mcpCmd.Flags().MarkDeprecated("force-sql", "deprecated in 0.17.0; set [analytics].engine = \"sql\" in config.toml")
 	_ = mcpCmd.Flags().MarkDeprecated("no-sqlite-scanner", "deprecated in 0.17.0; cache engine selection is daemon-managed; use [analytics].engine = \"sql\" for live SQL")
 	_ = mcpCmd.Flags().MarkHidden("force-sql")
