@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,12 +20,14 @@ import (
 //   - message results lose empty fields, repeated links and provider IDs, and
 //     say so in "omitted";
 //   - the longest descriptions are replaced by shorter ones (compact_text.go);
-//   - results are text only and tools have no output schema, because a client
-//     that gets structured content shows or validates that instead.
+//   - these message results are text only and no tool has an output schema,
+//     because a client that gets structured content shows or validates that
+//     instead. Other results keep both forms, which hold the same data.
 
 const (
 	compactRowsOmitted = "empty fields, flags and counts that are false or 0, and source_message_id, source_conversation_id, size_estimate (get_message returns them)"
-	compactBodyOmitted = "empty fields, flags that are false, and snippet (the start of the body)"
+	compactBodyOmitted = "empty fields and flags that are false"
+	compactSnippetNote = ", and snippet (body_text contains it)"
 )
 
 // messageRows names the list of messages in the results of the message tools.
@@ -142,15 +145,36 @@ func compactMessageDetail(raw jsontext.Value) (jsontext.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A page from the start of the body already shows what the snippet repeats.
-	if string(message.get(toolArgOffset)) == "0" && !emptyValue(message.get("body_text")) {
+	omitted := compactBodyOmitted
+	if repeatsSnippet(message) {
 		message = message.without("snippet")
+		omitted += compactSnippetNote
 	}
 	message, err = compactMessage(message)
 	if err != nil {
 		return nil, err
 	}
-	return encodeMembers(append(message, member{"omitted", quoted(compactBodyOmitted)})), nil
+	return encodeMembers(append(message, member{"omitted", quoted(omitted)})), nil
+}
+
+// repeatsSnippet reports whether this page of the body holds the snippet. It
+// compares letters and digits only, because spacing often differs. A snippet
+// can also come from hidden or HTML-only text, which body_text does not show.
+func repeatsSnippet(message members) bool {
+	var snippet, body string
+	if json.Unmarshal(message.get("snippet"), &snippet) != nil || json.Unmarshal(message.get("body_text"), &body) != nil {
+		return false
+	}
+	words := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				return r
+			}
+			return -1
+		}, text)
+	}
+	snippet = words(snippet)
+	return snippet != "" && strings.Contains(words(body), snippet)
 }
 
 func compactMessageList(raw jsontext.Value, rowsName string) (jsontext.Value, error) {

@@ -111,6 +111,14 @@ func TestCompactGetMessage(t *testing.T) {
 	later := callCompactText(t, session, ToolGetMessage, map[string]any{"id": 11, "offset": 6})
 	checks.Equal("world", later["body_text"])
 	checks.Equal("Hello", later["snippet"], "a later page does not repeat the snippet")
+	checks.NotContains(later["omitted"], "snippet")
+
+	hidden, err := compactMessageDetail([]byte(`{"snippet":"Hidden preheader","body_text":"Visible text","offset":0}`))
+	require.NoError(t, err)
+	checks.Contains(string(hidden), `"snippet":"Hidden preheader"`, "the body does not show this text")
+	spaced, err := compactMessageDetail([]byte(`{"snippet":"Dear Bob, thank you","body_text":"Dear Bob,\n\nthank  you!","offset":0}`))
+	require.NoError(t, err)
+	checks.NotContains(string(spaced), `"snippet":`)
 }
 
 func TestCompactLeavesOtherResultsAlone(t *testing.T) {
@@ -190,6 +198,10 @@ func TestPublishedTools(t *testing.T) {
 	published, err := ResolvePublishedTools([]string{"core", " stage_deletion"})
 	must.NoError(err)
 	checks.Subset(published, coreTools)
+	for _, name := range coreTools {
+		_, err := ResolvePublishedTools([]string{name})
+		must.NoError(err, "core names a tool that no catalog has")
+	}
 	checks.Contains(published, ToolStageDeletion)
 	_, err = ResolvePublishedTools([]string{"core", "no_such_tool"})
 	must.ErrorContains(err, "no_such_tool")

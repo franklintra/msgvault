@@ -16,7 +16,7 @@ func addMCPContextFlags(cmd *cobra.Command) {
 			"search and drafts. search_tools still finds the others. Default: every tool.")
 	cmd.Flags().Bool("compact", false,
 		"Shorten tool descriptions, and leave empty and repeated fields out of message results. "+
-			"Results are then text only, without structured content or output schemas.")
+			"These message results are then text only, without structured content, and no tool has an output schema.")
 }
 
 // mcpPublishedTools checks --tools before the server opens the archive.
