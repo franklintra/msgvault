@@ -227,6 +227,9 @@ type ServeOptions struct {
 	DraftCommands []string
 	// Events exposes opt-in native MCP Events when the daemon enables them.
 	Events EventsBackend
+	// PublishedTools limits the tools a session lists and accepts to these
+	// names, from ResolvePublishedTools. Empty publishes the whole catalog.
+	PublishedTools []string
 }
 
 type HTTPOptions struct {
@@ -510,6 +513,9 @@ func newMCPServerWithPolicy(
 	capabilities := &sdkmcp.ServerCapabilities{Tools: &sdkmcp.ToolCapabilities{}}
 	instructions := archiveSafetyInstructions + " " + decisionMemoryInstructions + " Use returned web_url values when linking to archived messages."
 	instructions += " Agent guide: https://msgvault.io/docs/guides/agent-quickstart.md (msgvault quickstart --mcp). " + bundledSkills().Instructions()
+	if len(opts.PublishedTools) > 0 {
+		instructions += " This session publishes only part of the tools: " + ToolSearchTools + " finds the others."
+	}
 	if !opts.DelegatedOnly {
 		capabilities.Resources = &sdkmcp.ResourceCapabilities{}
 		if opts.Events != nil && allowWrites {
@@ -607,6 +613,9 @@ func newMCPServerWithPolicy(
 			sdkmcp.AddTool[map[string]any, any](s, definition.definition.tool(), officialToolHandler(definition.bind(opts.Operations, opts.downloads), confirmation))
 		}
 	}
+
+	h.toolDiscovery.unpublished = unpublishedTools(h.toolDiscovery.definitions, opts.PublishedTools)
+	s.RemoveTools(h.toolDiscovery.unpublished...)
 
 	if opts.Events != nil && allowWrites && !opts.DelegatedOnly {
 		registerNativeEvents(s, opts.Events)
