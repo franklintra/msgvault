@@ -18,6 +18,8 @@ import (
 	"go.kenn.io/msgvault/internal/attachmentpolicy"
 	"go.kenn.io/msgvault/internal/clirun"
 	"go.kenn.io/msgvault/internal/config"
+	"go.kenn.io/msgvault/internal/jobctx"
+	"go.kenn.io/msgvault/internal/scheduler"
 	"go.kenn.io/msgvault/internal/slack"
 	"go.kenn.io/msgvault/internal/store"
 	"go.kenn.io/msgvault/internal/telemetry"
@@ -191,6 +193,64 @@ func TestScheduledSlackAttemptsResumeAfterInterruptedWorkspace(t *testing.T) {
 	require.NoError(err)
 	assert.Equal(append(append([]string{}, sources[1].Identifier, sources[2].Identifier), sources[0].Identifier), resumed,
 		"the next scheduler run resumes after the interrupted workspace")
+}
+
+func TestScheduledSlackFollowUpSyncsOnlyUnfinishedWorkspaces(t *testing.T) {
+	sources := []*store.Source{{Identifier: "T01:U01"}, {Identifier: "T02:U02"}, {Identifier: "T03:U03"}}
+	noRebuild := func() error { return nil }
+	run := func(ctx context.Context, rotation *slackWorkspaceRotation, stopAt string, stopErr error, cancel func()) ([]string, error) {
+		var visited []string
+		err := runScheduledSlackAttempts(ctx, sources, rotation, func(src *store.Source) (bool, error) {
+			visited = append(visited, src.Identifier)
+			if src.Identifier == stopAt {
+				cancel()
+				return true, stopErr
+			}
+			return true, nil
+		}, noRebuild)
+		return visited, err
+	}
+
+	t.Run("interrupted workspace is retried alone", func(t *testing.T) {
+		require := require.New(t)
+		rotation := &slackWorkspaceRotation{}
+		ctx, cancel := context.WithCancel(t.Context())
+		visited, err := run(ctx, rotation, "T03:U03", context.Canceled, cancel)
+		require.ErrorIs(err, context.Canceled)
+		require.Equal([]string{"T01:U01", "T02:U02", "T03:U03"}, visited)
+
+		visited, err = run(jobctx.WithContinuation(t.Context()), rotation, "", nil, nil)
+		require.NoError(err)
+		require.Equal([]string{"T03:U03"}, visited)
+
+		visited, err = run(t.Context(), rotation, "", nil, nil)
+		require.NoError(err)
+		require.Equal([]string{"T01:U01", "T02:U02", "T03:U03"}, visited, "the next tick visits every workspace")
+	})
+
+	t.Run("unreached workspaces come before the interrupted one", func(t *testing.T) {
+		require := require.New(t)
+		rotation := &slackWorkspaceRotation{}
+		ctx, cancel := context.WithCancel(t.Context())
+		_, err := run(ctx, rotation, "T02:U02", context.Canceled, cancel)
+		require.ErrorIs(err, context.Canceled)
+
+		visited, err := run(jobctx.WithContinuation(t.Context()), rotation, "", nil, nil)
+		require.NoError(err)
+		require.Equal([]string{"T03:U03", "T02:U02"}, visited)
+	})
+
+	t.Run("nothing is left when the last workspace finished before the yield", func(t *testing.T) {
+		require := require.New(t)
+		rotation := &slackWorkspaceRotation{}
+		ctx, cancel := context.WithCancel(t.Context())
+		_, err := run(ctx, rotation, "T03:U03", nil, cancel)
+		require.ErrorIs(err, context.Canceled)
+
+		visited, err := run(jobctx.WithContinuation(t.Context()), rotation, "", nil, nil)
+		require.ErrorIs(err, scheduler.ErrDeferUntilNextTrigger)
+		require.Empty(visited)
+	})
 }
 
 func TestSlackImportOptionsDeriveFromConfig(t *testing.T) {

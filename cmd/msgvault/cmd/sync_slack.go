@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.kenn.io/msgvault/internal/config"
 	"go.kenn.io/msgvault/internal/jobctx"
+	"go.kenn.io/msgvault/internal/scheduler"
 	"go.kenn.io/msgvault/internal/slack"
 	"go.kenn.io/msgvault/internal/store"
 	"go.kenn.io/msgvault/internal/textutil"
@@ -298,42 +299,64 @@ func runConfiguredSlackSync(ctx context.Context, s *store.Store) error {
 		})
 }
 
-// scheduledSlackRotation remembers where a preempted scheduled sync stopped,
+// scheduledSlackRotation remembers what a preempted scheduled sync left undone,
 // so one long-running workspace cannot starve workspaces later in store order.
 var scheduledSlackRotation = &slackWorkspaceRotation{}
 
 type slackWorkspaceRotation struct {
-	mu   sync.Mutex
-	next string
+	mu sync.Mutex
+	// pending lists the workspaces the last run did not finish, next one first.
+	pending []string
 }
 
-func (r *slackWorkspaceRotation) order(sources []*store.Source) []*store.Source {
+// order returns the workspaces to sync now. A continuation visits only what the
+// yielded run left undone. A fresh trigger visits every workspace and starts
+// with the first unfinished one.
+func (r *slackWorkspaceRotation) order(sources []*store.Source, continuation bool) []*store.Source {
 	r.mu.Lock()
-	next := r.next
+	pending := slices.Clone(r.pending)
 	r.mu.Unlock()
-	start := -1
-	for idx, src := range sources {
-		if src.Identifier == next {
-			start = idx
-			break
+	if continuation {
+		remaining := make([]*store.Source, 0, len(pending))
+		for _, identifier := range pending {
+			for _, src := range sources {
+				if src.Identifier == identifier {
+					remaining = append(remaining, src)
+					break
+				}
+			}
 		}
+		return remaining
 	}
+	if len(pending) == 0 {
+		return slices.Clone(sources)
+	}
+	start := slices.IndexFunc(sources, func(src *store.Source) bool {
+		return src.Identifier == pending[0]
+	})
 	if start <= 0 {
 		return slices.Clone(sources)
 	}
 	return append(slices.Clone(sources[start:]), sources[:start]...)
 }
 
-func (r *slackWorkspaceRotation) resumeAt(identifier string) {
+func (r *slackWorkspaceRotation) setPending(sources []*store.Source) {
+	pending := make([]string, 0, len(sources))
+	for _, src := range sources {
+		pending = append(pending, src.Identifier)
+	}
 	r.mu.Lock()
-	r.next = identifier
+	r.pending = pending
 	r.mu.Unlock()
 }
 
 // runScheduledSlackAttempts isolates workspace failures, rebuilds analytics
-// after import attempts, and resumes after the workspace interrupted by a
-// scheduler yield. A cooperative preemption request also ends the current run
-// after the current workspace has had a chance to checkpoint.
+// after import attempts, and remembers what a scheduler yield left undone: the
+// workspaces it did not reach, then the one it interrupted. The follow-up of a
+// yield syncs only those. If it repeated the finished workspaces, it could
+// reach the yield threshold at the same workspace again, without end. A
+// cooperative preemption request also ends the current run after the current
+// workspace has had a chance to checkpoint.
 func runScheduledSlackAttempts(
 	ctx context.Context,
 	sources []*store.Source,
@@ -343,11 +366,15 @@ func runScheduledSlackAttempts(
 ) error {
 	var errs []error
 	attempted := false
-	resumeAt := ""
-	ordered := rotation.order(sources)
+	continuation := jobctx.Continuation(ctx)
+	ordered := rotation.order(sources, continuation)
+	if continuation && len(ordered) == 0 {
+		return scheduler.ErrDeferUntilNextTrigger
+	}
+	var pending []*store.Source
 	for idx, src := range ordered {
 		if ctx.Err() != nil || jobctx.PreemptionRequested(ctx) {
-			resumeAt = src.Identifier
+			pending = slices.Clone(ordered[idx:])
 			break
 		}
 		started, err := attempt(src)
@@ -357,11 +384,14 @@ func runScheduledSlackAttempts(
 			errs = append(errs, err)
 		}
 		if ctx.Err() != nil || jobctx.PreemptionRequested(ctx) {
-			resumeAt = ordered[(idx+1)%len(ordered)].Identifier
+			pending = slices.Clone(ordered[idx+1:])
+			if err != nil {
+				pending = append(pending, src)
+			}
 			break
 		}
 	}
-	rotation.resumeAt(resumeAt)
+	rotation.setPending(pending)
 	if attempted {
 		if err := rebuild(); err != nil {
 			errs = append(errs, err)
