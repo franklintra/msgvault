@@ -230,12 +230,12 @@ func (h *handlers) exportAttachment(ctx context.Context, req contract.Request) (
 	info, err := os.Stat(destDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return contract.ErrorResult("destination directory does not exist: " + destDir), nil
+			return missingExportDirectory(destDir, att.ContentHash), nil
 		}
 		return nil, contract.NewInternalError("inspect attachment export destination", err)
 	}
 	if !info.IsDir() {
-		return contract.ErrorResult("destination directory does not exist: " + destDir), nil
+		return missingExportDirectory(destDir, att.ContentHash), nil
 	}
 
 	// Sanitize and deduplicate filename.
@@ -263,6 +263,16 @@ func (h *handlers) exportAttachment(ctx context.Context, req contract.Request) (
 		resp.Warning = export.UnmarkedWarning(resp.Filename, err)
 	}
 	return contract.JSONResult(resp)
+}
+
+// missingExportDirectory also covers a client on another computer, whose own
+// folders do not exist where this server writes.
+func missingExportDirectory(directory, contentHash string) *contract.Result {
+	message := "destination directory does not exist on the computer that runs this MCP server: " + directory
+	if contentHash != "" {
+		message += ". To save the file on another computer, run there: msgvault export-attachment " + contentHash + " -o - > FILE"
+	}
+	return contract.ErrorResult(message)
 }
 
 // maxStageDeletionResults limits how many messages can be staged in one call.
