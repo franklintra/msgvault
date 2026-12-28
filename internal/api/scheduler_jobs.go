@@ -68,6 +68,10 @@ const TelegramSyncJobName = "telegram-sync"
 // Slack workspace source.
 const SlackJobName = sourceTypeSlack
 
+// SlackNewJobName archives the messages the Slack watcher just saw. Only the
+// watcher starts it.
+const SlackNewJobName = SlackJobName + ":new"
+
 // InlineJobName drives every configured Inline account and its chat selection.
 const InlineJobName = sourceTypeInline
 

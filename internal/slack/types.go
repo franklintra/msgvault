@@ -334,6 +334,11 @@ type ImportOptions struct {
 	// private) instead of the workspace; selected DMs and group DMs audit
 	// their threads directly.
 	ChannelIDs []string
+	// NewMessages makes the run archive only what these search hits point to:
+	// new history of their conversations and the replies they name. It selects
+	// those conversations in place of ChannelIDs, and leaves thread audits, the
+	// reply sweep and its watermarks to the full runs.
+	NewMessages []SearchMatch
 	// ExcludePrivateChannels skips private channels without affecting DMs.
 	ExcludePrivateChannels bool
 	// ExcludeDMs skips one-to-one DMs and ExcludeGroupDMs skips group DMs.

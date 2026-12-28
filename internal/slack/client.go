@@ -515,12 +515,16 @@ type SearchPage struct {
 // timestamp-ascending (the sweep watermark requires stable ascending order;
 // probed stable across full walks with no duplicates).
 func (c *Client) SearchMessagesPage(ctx context.Context, query string, page int) (*SearchPage, error) {
+	return c.searchMessages(ctx, query, page, "asc")
+}
+
+func (c *Client) searchMessages(ctx context.Context, query string, page int, sortDir string) (*SearchPage, error) {
 	params := url.Values{
 		"query":    {query},
 		"count":    {strconv.Itoa(searchPageLimit)},
 		"page":     {strconv.Itoa(page)},
 		"sort":     {"timestamp"},
-		"sort_dir": {"asc"},
+		"sort_dir": {sortDir},
 	}
 	var out struct {
 		apiResponse

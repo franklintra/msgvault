@@ -220,6 +220,10 @@ func (imp *Importer) Import(ctx context.Context, opts ImportOptions) (_ *ImportS
 	if opts.TeamID == "" || opts.UserID == "" {
 		return nil, errors.New("slack team and user IDs required")
 	}
+	newOnly := opts.NewMessages != nil
+	if newOnly {
+		opts.ChannelIDs = newMessageChannels(opts.NewMessages)
+	}
 	src, err := imp.bindSource(ctx, opts)
 	if err != nil {
 		return nil, err
@@ -366,7 +370,10 @@ func (imp *Importer) Import(ctx context.Context, opts ImportOptions) (_ *ImportS
 		}
 		before := sum.MessagesProcessed
 		fetchErrors := sum.FetchErrors - sum.refusedFetches
-		if !opts.NoThreads && (!searchReplies || (opts.ChannelIDs != nil && !strings.HasPrefix(c.ID, "C"))) {
+		if newOnly && !opts.NoThreads {
+			state.EnsureConv(c.ID).recordNewReplies(c.ID, opts.NewMessages)
+		}
+		if !newOnly && !opts.NoThreads && (!searchReplies || (opts.ChannelIDs != nil && !strings.HasPrefix(c.ID, "C"))) {
 			cs := state.EnsureConv(c.ID)
 			// Without usable search, revisit old roots for new replies on every
 			// sync. Resume an existing walk intact. Finish the incremental
@@ -415,7 +422,7 @@ func (imp *Importer) Import(ctx context.Context, opts ImportOptions) (_ *ImportS
 	// budget — certification parks safely when it runs out, so standing
 	// --limit schedules still converge on reply discovery. --no-threads
 	// skips it explicitly.
-	if !opts.NoThreads && searchReplies {
+	if !newOnly && !opts.NoThreads && searchReplies {
 		if err = imp.sweepReplies(ctx, syncID, targets, state, sum); err != nil {
 			return sum, err
 		}
@@ -433,7 +440,7 @@ func (imp *Importer) Import(ctx context.Context, opts ImportOptions) (_ *ImportS
 	if state.HistoryPass != nil {
 		fetchErrors = state.HistoryPass.FetchErrors + sum.refusedFetches
 	}
-	if state.RepairPending && fetchErrors == 0 {
+	if !newOnly && state.RepairPending && fetchErrors == 0 {
 		eligible := make(map[string]bool, len(convs))
 		for i := range convs {
 			eligible[convs[i].ID] = true
@@ -581,7 +588,7 @@ func (imp *Importer) syncConversation(ctx context.Context, syncID, sourceID int6
 			return cc, nil
 		}
 	}
-	if cs.Done && cs.ThreadsPending && !opts.NoThreads {
+	if cs.Done && cs.ThreadsPending && !opts.NoThreads && opts.NewMessages == nil {
 		if err := imp.threadCatchUp(ctx, cc, state, sum); err != nil {
 			return nil, err
 		}
@@ -606,7 +613,7 @@ func (imp *Importer) syncConversation(ctx context.Context, syncID, sourceID int6
 	// walk pays it immediately (budget permitting) instead of waiting a
 	// run — the senior slot above ran while Done was still false. No
 	// starvation risk: already-Done conversations get the senior slot.
-	if cs.Done && cs.ThreadsPending && !opts.NoThreads {
+	if cs.Done && cs.ThreadsPending && !opts.NoThreads && opts.NewMessages == nil {
 		if err := imp.threadCatchUp(ctx, cc, state, sum); err != nil {
 			return nil, err
 		}

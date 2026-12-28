@@ -771,6 +771,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	slackNew := newSlackWatch()
 	if cfg.Slack.Enabled && cfg.Slack.Schedule == "" {
 		logger.Warn("slack is enabled but has no schedule — the daemon will not sync it; its freshness will eventually go stale",
 			"hint", `set a cron schedule (e.g. "*/30 * * * *") on the [slack] entry`)
@@ -789,6 +790,16 @@ func runServe(cmd *cobra.Command, args []string) error {
 			logger.Error("failed to schedule slack sync", "error", err)
 		} else {
 			logger.Info("scheduled slack sync", "schedule", cfg.Slack.Schedule)
+		}
+		if err := sched.AddJob(scheduler.Job{
+			Name: api.SlackNewJobName, Urgent: true, Preemptible: true,
+			Run: scheduledSourceRun(func(ctx context.Context) error {
+				return runScheduledSource(ctx, attachmentMaint, true, func(ctx context.Context) error {
+					return slackNew.run(ctx, s)
+				})
+			}),
+		}); err != nil {
+			logger.Error("failed to register new Slack messages job", "error", err)
 		}
 	}
 
@@ -1213,6 +1224,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 	sched.Start()
 	beeperEvents := startBeeperEvents(ctx, cfg, sched, beeperJobRegistered, logger)
 	defer beeperEvents.Stop()
+	slackEvents := startSlackWatch(ctx, cfg, s, sched, slackNew, logger)
+	defer slackEvents.Stop()
 	startSQLiteMaintenanceJob(sched, s, logger)
 	mediaSched.Start()
 
@@ -1617,6 +1630,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	// lets the operation-gate drain inside shutdownServeRuntime complete.
 	cancel()
 	beeperEvents.Stop()
+	slackEvents.Stop()
 	emailPush.Stop()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), serveOperationDrainTimeout)

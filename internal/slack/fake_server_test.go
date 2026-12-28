@@ -615,6 +615,10 @@ func (f *fakeSlack) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		return 0
 	})
+	if r.FormValue("sort_dir") == "desc" {
+		hits = slices.Clone(hits)
+		slices.Reverse(hits)
+	}
 
 	count, _ := strconv.Atoi(r.FormValue("count"))
 	if count <= 0 {
