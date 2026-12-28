@@ -740,6 +740,18 @@ func runServe(cmd *cobra.Command, args []string) error {
 		} else {
 			logger.Info("scheduled matrix sync", "schedule", cfg.Matrix.Schedule)
 		}
+		if cfg.Matrix.WhatsAppBridgeDB != "" {
+			// Whoever watches the bridge starts this job when a message
+			// arrives; the schedule covers a missed call.
+			if err := sched.AddJob(scheduler.Job{
+				Name: api.WhatsAppBridgeJobName, Schedule: "*/5 * * * *", Urgent: true,
+				Run: scheduledSourceRun(func(ctx context.Context) error {
+					return runNewWhatsAppBridgeMessages(ctx, s, matrixMediaMutation(attachmentMaint))
+				}),
+			}); err != nil {
+				logger.Error("failed to register WhatsApp bridge job", "error", err)
+			}
+		}
 	}
 
 	if cfg.Telegram.Enabled && cfg.Telegram.Schedule == "" {
@@ -5468,7 +5480,8 @@ func runScheduledIMAPSync(ctx context.Context, src *store.Source, s *store.Store
 	cfg := state.cfg
 	logger := state.logger
 	imapOpts := imapFolderStateOptions(s, src, false, cfg, logger)
-	imapOpts = append(imapOpts, imapSyncFolderFilter(ctx, s, src.Identifier, state, nil, nil))
+	imapOpts = append(imapOpts, imapSyncFolderFilter(ctx, s, src.Identifier, state, nil, nil),
+		imaplib.WithSingleTryOnLoopback())
 	apiClient, err := buildAPIClient(ctx, src, nil, nil, imapOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("build IMAP client: %w", err)

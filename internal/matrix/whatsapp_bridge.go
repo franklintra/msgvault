@@ -45,6 +45,10 @@ const (
 	whatsAppSourceType      = "whatsapp"
 	// whatsAppBridgeWindow adds overlap to each incremental run.
 	whatsAppBridgeWindow = 7 * 24 * time.Hour
+	// A NewOnly run revisits messages this far before the last run, and
+	// looks for messages the archive lacks over the last day.
+	whatsAppBridgeNewWindow  = 15 * time.Minute
+	whatsAppBridgeNewCatchup = 24 * time.Hour
 )
 
 // WhatsAppBridge is a read-only handle on a mautrix-whatsapp database.
@@ -370,7 +374,10 @@ type WhatsAppBridgeOptions struct {
 	// UserID is the Matrix account whose bridge logins are imported.
 	UserID string
 	// Full revisits every bridged message instead of the recent window.
-	Full                bool
+	Full bool
+	// NewOnly archives what just arrived and stops there. Late edits,
+	// deletions, reactions and media retries wait for an ordinary run.
+	NewOnly             bool
 	Rooms, ExcludeRooms []string
 	Progress            func(string)
 	NoMedia             bool
@@ -456,10 +463,16 @@ func ImportWhatsAppBridge(ctx context.Context, s *store.Store, runtime *Runtime,
 			}
 			if err == nil {
 				since = last.StartedAt.Add(-whatsAppBridgeWindow)
+				if opts.NewOnly {
+					since = last.StartedAt.Add(-whatsAppBridgeNewWindow)
+				}
 			}
 		}
 		var messages []bridgeMessage
 		for _, msg := range snap.messages {
+			if opts.NewOnly && msg.Timestamp.Before(since) && time.Since(msg.Timestamp) > whatsAppBridgeNewCatchup {
+				continue
+			}
 			if slices.Contains(snap.loginsFor(msg), login.ID) {
 				messages = append(messages, msg)
 			}
@@ -556,11 +569,13 @@ func importWhatsAppBridgeLogin(ctx context.Context, s *store.Store, runtime *Run
 			return fmt.Errorf("message %s: %w", msg.WAID, err)
 		}
 	}
-	if err := imp.reconcileMissing(ctx, since, snap.rooms); err != nil {
-		return err
-	}
-	if err := imp.retryArchivedMedia(ctx); err != nil {
-		return err
+	if !opts.NewOnly {
+		if err := imp.reconcileMissing(ctx, since, snap.rooms); err != nil {
+			return err
+		}
+		if err := imp.retryArchivedMedia(ctx); err != nil {
+			return err
+		}
 	}
 	if opts.Full {
 		state.TranscriptRev = 0

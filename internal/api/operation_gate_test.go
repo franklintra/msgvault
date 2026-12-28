@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/msgvault/internal/agentgrant"
 	"go.kenn.io/msgvault/internal/config"
+	"go.kenn.io/msgvault/internal/jobctx"
 	"go.kenn.io/msgvault/internal/personenrichment"
 	"go.kenn.io/msgvault/internal/query"
 	"go.kenn.io/msgvault/internal/query/querytest"
@@ -1508,4 +1509,38 @@ func TestWriteOperationGateBusyReportsFailedArchiveUpgrade(t *testing.T) {
 	require.NoError(json.Unmarshal(wDelegated.Body.Bytes(), &delegatedErr))
 	assert.Equal("operation_in_progress", delegatedErr.Error)
 	assert.Equal("another operation is running", delegatedErr.Message)
+}
+
+func TestSerialOperationGateRunsUrgentWorkBeforeOtherBackgroundWork(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		require := require.New(t)
+		assert := assert.New(t)
+
+		gate := NewSerialOperationGate()
+		release, ok := gate.BeginLabeledWorkContext(t.Context(), "a scheduled sync")
+		require.True(ok, "occupy gate")
+
+		order := make(chan string, 2)
+		wait := func(ctx context.Context, label string) {
+			done, acquired := gate.BeginLabeledWorkContext(ctx, label)
+			assert.True(acquired, label)
+			order <- label
+			done()
+		}
+		go wait(t.Context(), "mail")
+		synctest.Wait()
+		go wait(jobctx.WithUrgent(t.Context()), "whatsapp")
+		synctest.Wait()
+		assert.False(gate.HasRequestWaiters(), "urgent work never makes the holder yield")
+
+		release()
+		synctest.Wait()
+		assert.Equal("whatsapp", <-order)
+		assert.Equal("mail", <-order)
+
+		release, ok = gate.BeginWork()
+		require.True(ok, "background work runs again once the front is empty")
+		release()
+	})
 }

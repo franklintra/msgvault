@@ -60,6 +60,13 @@ func WithTokenSource(fn func(ctx context.Context) (string, error)) Option {
 	return func(c *Client) { c.tokenSource = fn }
 }
 
+// WithSingleTryOnLoopback dials a server on this host only once. A local
+// gateway or tunnel that is down stays down for the few retries of one run,
+// and a scheduled sync comes back by itself.
+func WithSingleTryOnLoopback() Option {
+	return func(c *Client) { c.singleTryOnLoopback = true }
+}
+
 // WithDateFilter restricts IMAP SEARCH to messages within the given date range.
 func WithDateFilter(since, before time.Time) Option {
 	return func(c *Client) {
@@ -176,6 +183,7 @@ type Client struct {
 	priorFolderStates     map[string]FolderState // saved states from the last completed sync
 	observedFolderStates  map[string]FolderState // states captured during this session's listing
 	folderStateSave       func(string, FolderState)
+	singleTryOnLoopback   bool
 	pendingFolderStates   map[string]FolderState
 	pendingFolderCounts   map[string]int
 	pendingMessageFolder  map[string]string
@@ -424,6 +432,16 @@ func (c *Client) connect(ctx context.Context) error {
 	return nil
 }
 
+// connectTries is how often one operation dials the server.
+func (c *Client) connectTries() uint {
+	if c.singleTryOnLoopback && c.config != nil {
+		if ip := net.ParseIP(c.config.Host); c.config.Host == "localhost" || ip != nil && ip.IsLoopback() {
+			return 1
+		}
+	}
+	return 4
+}
+
 func (c *Client) connectTransport(ctx context.Context) (*imapclient.Client, error) {
 	policy := backoff.NewExponentialBackOff()
 	policy.InitialInterval = c.connectRetryInitialInterval
@@ -440,12 +458,12 @@ func (c *Client) connectTransport(ctx context.Context) (*imapclient.Client, erro
 			err = &retryableConnectError{err: err}
 		}
 		return conn, err
-	}, backoff.WithBackOff(policy), backoff.WithMaxTries(4), backoff.WithMaxElapsedTime(0),
+	}, backoff.WithBackOff(policy), backoff.WithMaxTries(c.connectTries()), backoff.WithMaxElapsedTime(0),
 		backoff.WithNotify(func(err error, delay time.Duration) {
 			c.logger.Warn("retrying IMAP connection",
 				"addr", c.config.Addr(),
 				"attempt", attempt+1,
-				"limit", 4,
+				"limit", c.connectTries(),
 				"delay", delay,
 				"error", err,
 			)
@@ -1606,6 +1624,10 @@ func (c *Client) buildMessageListCache(ctx context.Context) error {
 	}
 	statusesComplete := folderStatusesCoverMailboxes(allMailboxes, folderStatuses)
 	if authoritativeSnapshot && (!statusesComplete || !labelMapComplete || !enumerationComplete) {
+		c.logger.Warn("mailbox baseline not saved, the next sync reads every mailbox again",
+			"statuses_complete", statusesComplete, "label_map_complete", labelMapComplete,
+			"enumeration_complete", enumerationComplete,
+			"mailboxes", len(allMailboxes), "statuses", len(folderStatuses))
 		labelMapComplete = false
 		c.observedFolderStates = nil
 		c.observedMailboxDeltas = nil

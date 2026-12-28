@@ -111,6 +111,9 @@ type Job struct {
 	// so they never ask a preemptible holder to yield. Use it for frequent
 	// maintenance that can wait behind a long run.
 	Background bool
+	// Urgent runs go to the front of the work gate's queue, ahead of other
+	// scheduled work. Use it only for short jobs.
+	Urgent bool
 }
 
 type JobStatus struct {
@@ -162,6 +165,7 @@ type Scheduler struct {
 	genericCooperative map[string]bool
 	genericMaxRuntime  map[string]time.Duration
 	genericBackground  map[string]bool
+	genericUrgent      map[string]bool
 	genericAfterSync   map[string]bool
 	genericQueuedAt    map[string]time.Time
 	genericPending     map[string]bool
@@ -229,6 +233,7 @@ func New(syncFunc SyncFunc) *Scheduler {
 		genericCooperative: make(map[string]bool),
 		genericMaxRuntime:  make(map[string]time.Duration),
 		genericBackground:  make(map[string]bool),
+		genericUrgent:      make(map[string]bool),
 		genericAfterSync:   make(map[string]bool),
 		genericQueuedAt:    make(map[string]time.Time),
 		genericPending:     make(map[string]bool),
@@ -448,6 +453,7 @@ func (s *Scheduler) addJob(job Job, afterSync bool) error {
 	s.genericCooperative[job.Name] = job.CooperativePreemption
 	s.genericMaxRuntime[job.Name] = job.MaxRuntime
 	s.genericBackground[job.Name] = job.Background
+	s.genericUrgent[job.Name] = job.Urgent
 	s.genericAfterSync[job.Name] = afterSync
 	if schedule != "" {
 		s.logger.Info("scheduled job", "job", job.Name, "schedule", schedule, "next_run", s.nextRun(entryID))
@@ -473,6 +479,7 @@ func (s *Scheduler) RemoveJob(name string) {
 	delete(s.genericCooperative, name)
 	delete(s.genericMaxRuntime, name)
 	delete(s.genericBackground, name)
+	delete(s.genericUrgent, name)
 	delete(s.genericAfterSync, name)
 	delete(s.genericLastRun, name)
 	delete(s.genericLastErr, name)
@@ -616,7 +623,7 @@ func (s *Scheduler) runAccountPass(email string, registration *accountRegistrati
 	defer s.wg.Done()
 	defer s.finishAccountPass(email, registration, pass)
 
-	done, ok := s.beginWork("scheduled sync of "+email, true)
+	done, ok := s.beginWork(s.ctx, "scheduled sync of "+email, true)
 	s.mu.Lock()
 	valid := s.accounts[email] == registration && registration.active == pass && !s.stopped
 	if !ok || !valid {
@@ -771,7 +778,7 @@ func (s *Scheduler) startVisualPostSync() {
 				s.startVisualPostSync()
 			}
 		}()
-		done, ok := s.beginWork("post-sync multimodal indexing", true)
+		done, ok := s.beginWork(s.ctx, "post-sync multimodal indexing", true)
 		if !ok {
 			return
 		}
@@ -941,8 +948,12 @@ func (s *Scheduler) runJob(name string, run func(context.Context) error) error {
 	cooperative := s.genericCooperative[name]
 	maxRuntime := s.genericMaxRuntime[name]
 	background := s.genericBackground[name]
+	waitCtx := s.ctx
+	if s.genericUrgent[name] {
+		waitCtx = jobctx.WithUrgent(waitCtx)
+	}
 	s.mu.Unlock()
-	done, ok := s.beginWork(name, !background)
+	done, ok := s.beginWork(waitCtx, name, !background)
 	s.mu.Lock()
 	delete(s.genericQueuedAt, name)
 	continuation := s.genericContinue[name]
@@ -1084,7 +1095,7 @@ func (s *Scheduler) finishGenericRun(name string) {
 
 // beginWork waits for the work gate. A counted wait makes preemptible
 // holders yield after preemptAfter; background maintenance waits uncounted.
-func (s *Scheduler) beginWork(label string, counted bool) (func(), bool) {
+func (s *Scheduler) beginWork(ctx context.Context, label string, counted bool) (func(), bool) {
 	if s.work == nil {
 		return func() {}, true
 	}
@@ -1096,9 +1107,9 @@ func (s *Scheduler) beginWork(label string, counted bool) (func(), bool) {
 	var done func()
 	var ok bool
 	if labeled, supportsLabels := s.work.(LabeledWorkTracker); supportsLabels {
-		done, ok = labeled.BeginLabeledWorkContext(s.ctx, label)
+		done, ok = labeled.BeginLabeledWorkContext(ctx, label)
 	} else {
-		done, ok = s.work.BeginWorkContext(s.ctx)
+		done, ok = s.work.BeginWorkContext(ctx)
 	}
 	if counted {
 		s.mu.Lock()

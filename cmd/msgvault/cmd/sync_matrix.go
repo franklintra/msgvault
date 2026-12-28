@@ -221,6 +221,49 @@ func runConfiguredMatrixSync(ctx context.Context, s *store.Store, mediaMutation 
 	return errors.Join(syncErr, cacheErr)
 }
 
+// runNewWhatsAppBridgeMessages archives the messages the WhatsApp bridge just
+// received, for every active Matrix account, without the Matrix sync itself.
+func runNewWhatsAppBridgeMessages(ctx context.Context, s *store.Store, mediaMutation func(context.Context, func() error) error) error {
+	state := invocationFromContext(ctx)
+	if state == nil || state.cfg == nil {
+		return errors.New("configuration is unavailable")
+	}
+	cfg := state.cfg
+	sources, err := s.ListSourcesContext(ctx, sourceTypeMatrix)
+	if err != nil {
+		return fmt.Errorf("list Matrix sources: %w", err)
+	}
+	bridge, err := matrixsource.OpenWhatsAppBridge(ctx, cfg.Matrix.WhatsAppBridgeDB)
+	if err != nil {
+		return fmt.Errorf("WhatsApp bridge unavailable: %w", err)
+	}
+	defer func() { _ = bridge.Close() }()
+	var failures []error
+	for _, source := range activeSyncSources(sources) {
+		err := matrixsource.WithCredentialLifecycleLock(cfg.TokensDir(), func() error {
+			creds, err := matrixsource.LoadCredentials(cfg.TokensDir(), source.Identifier)
+			if err != nil {
+				return err
+			}
+			runtime, err := matrixsource.Open(creds)
+			if err != nil {
+				return err
+			}
+			_, err = matrixsource.ImportWhatsAppBridge(ctx, s, runtime, bridge, matrixsource.WhatsAppBridgeOptions{
+				UserID: source.Identifier, NewOnly: true, Rooms: cfg.Matrix.Rooms, ExcludeRooms: cfg.Matrix.ExcludeRooms,
+				AttachmentsDir: cfg.AttachmentsDir(), MediaPolicy: cfg.Matrix.WhatsAppBridgeMediaPolicy(source.Identifier),
+				MediaMutation: mediaMutation, TranscriptsDB: cfg.Matrix.WhatsAppTranscriptsDB,
+			})
+			return err
+		})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", source.Identifier, err))
+		}
+	}
+	cacheErr := rebuildMatrixCacheAfterScheduledSync(context.WithoutCancel(ctx), "whatsapp")
+	return errors.Join(errors.Join(failures...), cacheErr)
+}
+
 var rebuildMatrixCacheAfterScheduledSync = rebuildCacheAfterScheduledSync
 
 func init() { rootCmd.AddCommand(newSyncMatrixCmd()) }

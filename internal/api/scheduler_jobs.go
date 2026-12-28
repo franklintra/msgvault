@@ -88,6 +88,10 @@ func WhatsAppAppleJobName(phone string) string {
 	return "whatsapp:" + phone
 }
 
+// WhatsAppBridgeJobName archives new messages of every mautrix-whatsapp login.
+// POST /sync/bridge?source_type=whatsapp starts it.
+var WhatsAppBridgeJobName = WhatsAppAppleJobName("bridge")
+
 // CardDAVJobName is the scheduler identity for the default CardDAV connection.
 const CardDAVJobName = "carddav"
 

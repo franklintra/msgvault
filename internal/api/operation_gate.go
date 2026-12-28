@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.kenn.io/msgvault/internal/cligrammar"
+	"go.kenn.io/msgvault/internal/jobctx"
 )
 
 const cliRunGateInspectionMaxBytes = 1 << 20
@@ -66,7 +67,9 @@ type SerialOperationGate struct {
 	holderLabel    string
 	holderSince    time.Time
 	requestWaiters int
-	requestsDone   chan struct{}
+	urgentWaiters  int
+	// frontDone closes when no request and no urgent work is queued.
+	frontDone chan struct{}
 }
 
 func NewSerialOperationGate() *SerialOperationGate {
@@ -86,22 +89,28 @@ func (g *SerialOperationGate) BeginWorkContext(ctx context.Context) (func(), boo
 // holders (scheduled syncs, embed passes) know to yield.
 func (g *SerialOperationGate) BeginRequestWorkContext(ctx context.Context, label string) (func(), bool) {
 	if g != nil {
-		g.mu.Lock()
-		if g.requestWaiters == 0 {
-			g.requestsDone = make(chan struct{})
-		}
-		g.requestWaiters++
-		g.mu.Unlock()
-		defer func() {
-			g.mu.Lock()
-			g.requestWaiters--
-			if g.requestWaiters == 0 {
-				close(g.requestsDone)
-			}
-			g.mu.Unlock()
-		}()
+		defer g.joinFront(&g.requestWaiters)()
 	}
 	return g.beginLabeledWorkContext(ctx, label, true)
+}
+
+// joinFront counts a waiter that goes ahead of background work and returns the
+// function that uncounts it.
+func (g *SerialOperationGate) joinFront(waiters *int) func() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.requestWaiters+g.urgentWaiters == 0 {
+		g.frontDone = make(chan struct{})
+	}
+	*waiters++
+	return func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		*waiters--
+		if g.requestWaiters+g.urgentWaiters == 0 {
+			close(g.frontDone)
+		}
+	}
 }
 
 // HasRequestWaiters reports whether an API request is queued on the gate.
@@ -114,16 +123,22 @@ func (g *SerialOperationGate) HasRequestWaiters() bool {
 	return g.requestWaiters > 0
 }
 
+// BeginLabeledWorkContext queues background work. Work under jobctx.WithUrgent
+// goes ahead of the rest, without making the holder yield as a request does.
 func (g *SerialOperationGate) BeginLabeledWorkContext(ctx context.Context, label string) (func(), bool) {
+	if g != nil && ctx != nil && jobctx.Urgent(ctx) {
+		defer g.joinFront(&g.urgentWaiters)()
+		return g.beginLabeledWorkContext(ctx, label, true)
+	}
 	return g.beginLabeledWorkContext(ctx, label, false)
 }
 
 // beginLabeledWorkContext keeps background work queued while API requests are
-// waiting. The background operation runs after the request queue drains; it is
+// or urgent work are waiting. It runs after that queue drains; it is
 // never reported as cancelled only because a request arrived first. Requests
 // always take priority, so background work can remain queued until the request
 // queue drains, its context is cancelled, or the gate starts draining.
-func (g *SerialOperationGate) beginLabeledWorkContext(ctx context.Context, label string, requestWork bool) (func(), bool) {
+func (g *SerialOperationGate) beginLabeledWorkContext(ctx context.Context, label string, front bool) (func(), bool) {
 	if g == nil {
 		return func() {}, true
 	}
@@ -135,10 +150,10 @@ func (g *SerialOperationGate) beginLabeledWorkContext(ctx context.Context, label
 	}
 	sem, drainCh := g.state()
 	for {
-		if !requestWork {
+		if !front {
 			g.mu.Lock()
-			requestsDone := g.requestsDone
-			waiting := g.requestWaiters > 0
+			frontDone := g.frontDone
+			waiting := g.requestWaiters+g.urgentWaiters > 0
 			draining := g.draining
 			g.mu.Unlock()
 			if draining {
@@ -146,7 +161,7 @@ func (g *SerialOperationGate) beginLabeledWorkContext(ctx context.Context, label
 			}
 			if waiting {
 				select {
-				case <-requestsDone:
+				case <-frontDone:
 					continue
 				case <-ctx.Done():
 					return func() {}, false
@@ -174,7 +189,7 @@ func (g *SerialOperationGate) beginLabeledWorkContext(ctx context.Context, label
 			<-sem
 			return func() {}, false
 		}
-		if !requestWork && g.requestWaiters > 0 {
+		if !front && g.requestWaiters+g.urgentWaiters > 0 {
 			g.mu.Unlock()
 			<-sem
 			continue

@@ -271,6 +271,23 @@ func TestImportWhatsAppBridgeWritesNativeWhatsAppMessages(t *testing.T) {
 	sum, err = ImportWhatsAppBridge(t.Context(), st, &Runtime{Client: client}, bridge, opts)
 	require.NoError(err)
 	assert.Equal(int64(2), sum.MessagesAdded, "old new history and a newly included room are imported")
+	// A new-only run fetches what just arrived and leaves the rest alone.
+	f.message(t, "120363@g.us", "", "333@lid", "WA-NEW", "$new", time.Now(), 0)
+	f.message(t, "120363@g.us", "", "333@lid", "WA-DELAYED", "$delayed", now.Add(-5*time.Hour), 0)
+	f.message(t, "120363@g.us", "", "333@lid", "WA-LATER", "$later", now.Add(-40*24*time.Hour), 0)
+	for _, name := range []string{"new", "delayed", "later"} {
+		events["$"+name] = `{"type":"m.room.message","event_id":"$` + name + `","room_id":"!group:example.org","sender":"@a:example.org","content":{"msgtype":"m.text","body":"` + name + `"}}`
+	}
+	beforeNew := fetches.Load()
+	newOnly := opts
+	newOnly.NewOnly = true
+	sum, err = ImportWhatsAppBridge(t.Context(), st, &Runtime{Client: client}, bridge, newOnly)
+	require.NoError(err)
+	assert.Equal(int64(2), sum.MessagesAdded, "the new message and one delivered late")
+	assert.Equal(int64(3), fetches.Load()-beforeNew, "the refused event of the last day is tried again, stored ones are not")
+	sum, err = ImportWhatsAppBridge(t.Context(), st, &Runtime{Client: client}, bridge, opts)
+	require.NoError(err)
+	assert.Equal(int64(1), sum.MessagesAdded, "older history waits for an ordinary run")
 	beforeExcluded := fetches.Load()
 	excluded, err := ImportWhatsAppBridge(t.Context(), st, &Runtime{Client: client}, bridge, WhatsAppBridgeOptions{UserID: me, ExcludeRooms: portals})
 	require.NoError(err)

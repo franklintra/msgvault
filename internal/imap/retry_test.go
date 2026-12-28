@@ -741,3 +741,21 @@ func TestReconnectPreservesMailboxCursorState(t *testing.T) {
 	client.mu.Unlock()
 	assert.Equal(uidValidity, client.selectedUIDValidity)
 }
+
+func TestConnectRetry_SingleTryOnLoopback(t *testing.T) {
+	drop := func(conn net.Conn, _ int64) net.Conn {
+		_ = conn.Close()
+		return &retryDropConn{Conn: conn}
+	}
+	addr, accepted := startRetryMemServer(t, "plaintext", drop, nil)
+	client := newRetryClient(t, addr, "plaintext")
+	client.connectRetryInitialInterval = time.Nanosecond
+	WithSingleTryOnLoopback()(client)
+
+	_, err := client.ListMessages(t.Context(), "", "")
+	require.Error(t, err)
+	assert.Equal(t, int64(1), accepted.accepted.Load())
+
+	client.config.Host = "imap.example.com"
+	assert.Equal(t, uint(4), client.connectTries(), "a remote server keeps its retries")
+}
