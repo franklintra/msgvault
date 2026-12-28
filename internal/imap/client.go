@@ -745,6 +745,11 @@ func (c *Client) listMailboxesLocked(ctx context.Context) ([]string, error) {
 		if hasAttr(item.Attrs, imap.MailboxAttrNoSelect) {
 			continue
 		}
+		// DavMail can list one mailbox several times. A repeat would make the
+		// STATUS results look incomplete, so no baseline would ever be saved.
+		if _, listed := c.mailboxAttrs[item.Mailbox]; listed {
+			continue
+		}
 		names = append(names, item.Mailbox)
 		c.mailboxAttrs[item.Mailbox] = item.Attrs
 		// Received-mail roles deny outgoing trust regardless of how the

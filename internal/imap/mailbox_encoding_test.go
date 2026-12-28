@@ -211,3 +211,28 @@ func TestRev2MailboxNameWithAmpersandSyncs(t *testing.T) {
 	assert.True(client.LabelsSnapshotComplete())
 	assert.NotContains(joinedCommands(server.commandsFor(1)), "&-")
 }
+
+// DavMail lists some Exchange folders more than once. The repeats must not
+// keep the account from getting a baseline.
+func TestRepeatedMailboxInListStillSavesBaseline(t *testing.T) {
+	assert := assert.New(t)
+	require := require.New(t)
+	count := uint32(1)
+	addr, _ := startQresyncTestServer(t, qresyncServerConfig{
+		capabilities: []string{"IMAP4rev1"},
+		mailboxes:    []string{"INBOX", "Archive", "Archive"},
+		uidValidity:  77, uidNext: 2,
+		numMessages: &count, searchUIDs: []imapv2.UID{1},
+	})
+
+	first := newTestClient(t, addr)
+	require.ElementsMatch([]string{"INBOX|1", "Archive|1"}, listAllMessages(t, first))
+	require.True(first.LabelsSnapshotComplete())
+	saved := first.ObservedFolderStates()
+	require.Len(saved, 2)
+	require.NoError(first.Close())
+
+	second := newTestClient(t, addr, WithFolderStates(saved))
+	assert.Empty(listAllMessages(t, second), "an unchanged account is not read again")
+	assert.Len(second.ObservedMailboxDeltas(), 2)
+}
