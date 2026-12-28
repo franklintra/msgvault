@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.kenn.io/msgvault/internal/jobctx"
@@ -189,6 +190,9 @@ type EmbedJob struct {
 	// post-sync hook is still draining, etc). sync.Mutex.TryLock gives
 	// us "skip if busy" without serializing a queue of waiters.
 	running sync.Mutex
+	// failed is set while the last message pass failed, for example because the
+	// embedding endpoint is off.
+	failed atomic.Bool
 }
 
 // Run executes one embed cycle. Safe to call from cron or as a
@@ -273,6 +277,7 @@ func (j *EmbedJob) Run(ctx context.Context) error {
 		}
 		err = generationErr.Message
 	}
+	j.failed.Store(err != nil || (res.Failed > 0 && res.Succeeded == 0))
 	if err != nil {
 		log.Warn("embed run failed", "gen", target, "error", err)
 		return nil

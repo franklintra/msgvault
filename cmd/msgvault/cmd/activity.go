@@ -112,7 +112,12 @@ func queueActivityProjection(sched *scheduler.Scheduler, log *slog.Logger) {
 
 func projectionAfterScheduledSource(sched *scheduler.Scheduler, run func(context.Context) error) func(context.Context) error {
 	return func(ctx context.Context) error {
-		defer queueActivityProjection(sched, nil)
+		defer func() {
+			queueActivityProjection(sched, nil)
+			if sched != nil {
+				sched.StartEmbedAfterImport()
+			}
+		}()
 		return run(ctx)
 	}
 }
@@ -123,6 +128,9 @@ func (a *storeAPIAdapter) queueProjectionAfterCLI(args []string) {
 	if len(args) > 0 && (strings.HasPrefix(args[0], "import") || attachmentProducingCommand(args) ||
 		attachmentRemovalCommand(args) || manualSyncCLICommand(args) || commentWriteCLICommand(args)) {
 		queueActivityProjection(a.embeddingsScheduler, a.logger)
+		if a.embeddingsScheduler != nil {
+			a.embeddingsScheduler.StartEmbedAfterImport()
+		}
 	}
 }
 

@@ -2084,6 +2084,46 @@ func TestScheduler_RunAfterSync_CleanDeferral(t *testing.T) {
 	})
 }
 
+func TestScheduler_StartEmbedAfterImport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		assert, require := assert.New(t), require.New(t)
+		s := New(func(context.Context, string) error { return nil })
+		defer func() { <-s.Stop().Done() }()
+		s.StartEmbedAfterImport() // no embed job yet
+		runner := &fakeRunner{}
+		job := &EmbedJob{Worker: runner, Backend: &fakeBackend{active: vector.Generation{ID: 1}}}
+		runs := func() int { _, n, _ := runner.calls(); return n }
+
+		require.NoError(s.SetEmbedJob(job, "", false))
+		s.StartEmbedAfterImport()
+		synctest.Wait()
+		assert.Zero(runs(), "run_after_sync is off")
+
+		require.NoError(s.SetEmbedJob(job, "", true))
+		s.StartEmbedAfterImport()
+		synctest.Wait()
+		assert.Equal(1, runs())
+
+		runner.mu.Lock()
+		runner.runErr = errors.New("endpoint is off")
+		runner.mu.Unlock()
+		s.StartEmbedAfterImport()
+		synctest.Wait()
+		assert.Equal(2, runs())
+		s.StartEmbedAfterImport()
+		synctest.Wait()
+		assert.Equal(2, runs(), "a failing endpoint is left to syncs and the schedule")
+
+		runner.mu.Lock()
+		runner.runErr = nil
+		runner.mu.Unlock()
+		require.NoError(s.TriggerJob(embedJobName))
+		s.StartEmbedAfterImport()
+		synctest.Wait()
+		assert.Equal(4, runs(), "imports start it again once a pass succeeds")
+	})
+}
+
 func TestScheduler_RunAfterSync_DisabledDoesNotFire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		require := require.New(t)

@@ -166,6 +166,7 @@ type Scheduler struct {
 	genericMaxRuntime  map[string]time.Duration
 	genericBackground  map[string]bool
 	genericUrgent      map[string]bool
+	embedJob           *EmbedJob
 	genericAfterSync   map[string]bool
 	genericQueuedAt    map[string]time.Time
 	genericPending     map[string]bool
@@ -543,7 +544,29 @@ func (s *Scheduler) SetEmbedJob(job *EmbedJob, schedule string, runAfterSync boo
 			}
 		}
 	}
-	return s.setIndexingJob(embedJobName, "embed", run, schedule, runAfterSync, maxRuntime)
+	if err := s.setIndexingJob(embedJobName, "embed", run, schedule, runAfterSync, maxRuntime); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.embedJob = job
+	s.mu.Unlock()
+	return nil
+}
+
+// StartEmbedAfterImport queues an embedding pass for messages that did not come
+// from an account sync, which queues its own. Imports can be frequent, and a
+// failing endpoint makes each pass hold the work gate for its retries, so after
+// a failed pass only account syncs and the schedule try again.
+func (s *Scheduler) StartEmbedAfterImport() {
+	s.mu.RLock()
+	job, afterSync := s.embedJob, s.genericAfterSync[embedJobName]
+	s.mu.RUnlock()
+	if job == nil || !afterSync || job.failed.Load() {
+		return
+	}
+	if _, err := s.StartJob(embedJobName, false); err != nil {
+		s.logger.Debug("embedding not started after import", "error", err)
+	}
 }
 
 // setIndexingJob registers an indexing job as a preemptible background job
