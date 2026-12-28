@@ -93,6 +93,8 @@ func TestPolicyExactFilteredSearchMaterializesCurrentRevisionsOnce(t *testing.T)
 	assert.Contains(t, queryer.plan, "MATERIALIZE current_revisions")
 	assert.Contains(t, queryer.plan, "SEARCH e USING INDEX idx_embeddings_gen_msg")
 	assert.NotContains(t, queryer.plan, "CORRELATED SCALAR SUBQUERY")
+	// Only the filtered messages' vectors may be read, not the whole generation.
+	assert.Contains(t, queryer.plan, "SEARCH e USING INDEX idx_embeddings_gen_msg (generation_id=? AND message_id=?)")
 }
 
 func TestAcceleratedSearchReranksFiltersAndDeduplicates(t *testing.T) {

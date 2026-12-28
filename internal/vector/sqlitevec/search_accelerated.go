@@ -310,8 +310,11 @@ func (b *Backend) searchExactFilteredPopulation(
 	if err != nil {
 		return nil, fmt.Errorf("encode exact-filter message IDs: %w", err)
 	}
+	// CROSS JOIN fixes the join order: filtered messages, their rows, then their
+	// vectors. Otherwise SQLite can read every vector of the generation and
+	// filter afterwards, which takes a minute on a large archive.
 	from := `FROM embeddings e
-		JOIN ` + accelerator.TableName + ` a ON a.rowid = e.embedding_id`
+		CROSS JOIN ` + accelerator.TableName + ` a ON a.rowid = e.embedding_id`
 	where := `WHERE e.generation_id = ?
 		  AND e.message_id IN (SELECT value FROM json_each(?))`
 	queryPrefix := ""
@@ -337,10 +340,10 @@ func (b *Backend) searchExactFilteredPopulation(
 		)
 		`
 		from = `FROM current_revisions current_revision
-		JOIN embeddings e ON e.generation_id = ?
+		CROSS JOIN embeddings e ON e.generation_id = ?
 			AND e.message_id = current_revision.message_id
 			AND e.embedding_revision = current_revision.embedding_revision
-		JOIN ` + accelerator.TableName + ` a ON a.rowid = e.embedding_id`
+		CROSS JOIN ` + accelerator.TableName + ` a ON a.rowid = e.embedding_id`
 		where = ""
 		args = []any{revisionPairs, float32SliceBlob(queryVec), int64(accelerator.GenerationID)}
 	}
