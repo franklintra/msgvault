@@ -59,7 +59,7 @@ CREATE TABLE whatsmeow_contacts (our_jid TEXT, their_jid TEXT, first_name TEXT, 
 CREATE TABLE user_portal (bridge_id TEXT, user_mxid TEXT, login_id TEXT, portal_id TEXT, portal_receiver TEXT);
 CREATE TABLE portal (bridge_id TEXT, id TEXT, receiver TEXT, mxid TEXT, name TEXT);
 CREATE TABLE message (rowid INTEGER PRIMARY KEY, bridge_id TEXT, id TEXT, part_id TEXT, mxid TEXT,
-	room_id TEXT, room_receiver TEXT, timestamp BIGINT, edit_count INTEGER);
+	room_id TEXT, room_receiver TEXT, timestamp BIGINT, edit_count INTEGER, metadata JSONB NOT NULL);
 CREATE TABLE reaction (bridge_id TEXT, message_id TEXT, message_part_id TEXT, sender_id TEXT, emoji TEXT, room_id TEXT, room_receiver TEXT, timestamp BIGINT);
 `
 
@@ -87,8 +87,18 @@ func (f *bridgeFixture) exec(t *testing.T, query string, args ...any) {
 
 func (f *bridgeFixture) message(t *testing.T, chat, receiver, sender, waID, mxid string, when time.Time, edits int) {
 	t.Helper()
-	f.exec(t, `INSERT INTO message (bridge_id, id, part_id, mxid, room_id, room_receiver, timestamp, edit_count)
-		VALUES ('whatsapp', ?, '', ?, ?, ?, ?, ?)`, chat+":"+sender+":"+waID, mxid, chat, receiver, when.UnixNano(), edits)
+	f.exec(t, `INSERT INTO message (bridge_id, id, part_id, mxid, room_id, room_receiver, timestamp, edit_count, metadata)
+		VALUES ('whatsapp', ?, '', ?, ?, ?, ?, 0, '{"sender_device_id":5}')`, chat+":"+sender+":"+waID, mxid, chat, receiver, when.UnixNano())
+	f.edits(t, mxid, edits)
+}
+
+// edits records WhatsApp edits as the bridge does: edit_count stays 0.
+func (f *bridgeFixture) edits(t *testing.T, mxid string, count int) {
+	t.Helper()
+	for i := range count {
+		f.exec(t, `UPDATE message SET metadata = json_insert(json_insert(metadata, '$.edits', json('[]')), '$.edits[#]', ?) WHERE mxid = ?`,
+			fmt.Sprintf("EDIT%d", i), mxid)
+	}
 }
 
 func TestImportWhatsAppBridgeWritesNativeWhatsAppMessages(t *testing.T) {
@@ -441,6 +451,78 @@ func TestWhatsAppBridgeEncryptedMessageAndEdit(t *testing.T) {
 	backup.status = http.StatusServiceUnavailable
 	_, err = ImportWhatsAppBridge(t.Context(), st, backupRuntime(t, server.URL, backup), bridge, WhatsAppBridgeOptions{UserID: me})
 	require.ErrorIs(t, err, errRoomBackupFetch)
+}
+
+func TestWhatsAppBridgeNewOnlyAppliesEdits(t *testing.T) {
+	const me = "@me:example.org"
+	const chat = "33611111111@s.whatsapp.net"
+	f := newBridgeFixture(t)
+	f.exec(t, `INSERT INTO user_login VALUES ('whatsapp', ?, '33600000001')`, me)
+	f.exec(t, `INSERT INTO portal VALUES ('whatsapp', ?, '33600000001', '!room:example.org', '')`, chat)
+	contents := map[string][2]string{ // event -> original, m.new_content
+		"$text":   {`{"msgtype":"m.text","body":"original"}`, `{"msgtype":"m.text","body":"revised"}`},
+		"$hd":     {`{"msgtype":"m.image","body":"sea","filename":"a.jpg","url":"mxc://example.org/small"}`, `{"msgtype":"m.image","body":"sea","filename":"a.jpg","url":"mxc://example.org/large"}`},
+		"$failed": {`{"msgtype":"m.video","body":"b.mp4","url":"mxc://example.org/video"}`, `{"msgtype":"m.notice","body":"Failed to bridge media"}`},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /_matrix/client/v3/rooms/{room}/event/{event}", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"type":"m.room.message","event_id":%q,"sender":"@a:example.org","origin_server_ts":1,"content":%s}`,
+			r.PathValue("event"), contents[r.PathValue("event")][0])
+	})
+	mux.HandleFunc("GET /_matrix/client/v1/rooms/{room}/relations/{event}/{rel}", func(w http.ResponseWriter, r *http.Request) {
+		evt := r.PathValue("event")
+		_, _ = fmt.Fprintf(w, `{"chunk":[{"type":"m.room.message","event_id":"$edit","sender":"@a:example.org","origin_server_ts":2,"content":{"msgtype":"m.text","body":"* edit","m.new_content":%s,"m.relates_to":{"rel_type":"m.replace","event_id":%q}}}]}`,
+			contents[evt][1], evt)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client, err := mautrix.NewClient(server.URL, me, "token")
+	require.NoError(t, err)
+	st := testutil.NewTestStore(t)
+	bridge, err := OpenWhatsAppBridge(t.Context(), f.path)
+	require.NoError(t, err)
+	defer func() { _ = bridge.Close() }()
+	opts := WhatsAppBridgeOptions{UserID: me, NewOnly: true, NoMedia: true}
+	names := map[string]string{"TEXT": "$text", "HD": "$hd", "FAILED": "$failed"}
+	for waID, mxid := range names {
+		f.message(t, chat, "33600000001", chat, waID, mxid, time.Now().Add(-time.Minute), 0)
+	}
+	_, err = ImportWhatsAppBridge(t.Context(), st, &Runtime{Client: client}, bridge, opts)
+	require.NoError(t, err)
+	for _, mxid := range names {
+		f.edits(t, mxid, 1)
+	}
+	sum, err := ImportWhatsAppBridge(t.Context(), st, &Runtime{Client: client}, bridge, opts)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), sum.MessagesUpdated, "the failed HD copy changes nothing")
+
+	source, err := st.GetSourceByTypeAndIdentifier(t.Context(), whatsAppSourceType, "+33600000001")
+	require.NoError(t, err)
+	ids, err := st.MessageExistsBatchContext(t.Context(), source.ID, []string{"TEXT", "HD", "FAILED"})
+	require.NoError(t, err)
+	for waID, want := range map[string]struct {
+		body, media string
+		edited      bool
+	}{
+		"TEXT":   {"revised", "", true},
+		"HD":     {"[image] sea", "matrix:mxc://example.org/large", false},
+		"FAILED": {"[video]", "matrix:mxc://example.org/video", false},
+	} {
+		body, err := st.GetMessageBodyText(t.Context(), ids[waID])
+		require.NoError(t, err)
+		assert.Equal(t, want.body, body, waID)
+		var edited bool
+		require.NoError(t, st.DB().QueryRowContext(t.Context(), st.Rebind(`SELECT COALESCE(is_edited, false) FROM messages WHERE id = ?`), ids[waID]).Scan(&edited))
+		assert.Equal(t, want.edited, edited, waID)
+		media, err := st.MessageMatrixAttachments(t.Context(), ids[waID])
+		require.NoError(t, err)
+		if want.media == "" {
+			assert.Empty(t, media, waID)
+		} else {
+			assert.Contains(t, media, want.media, waID)
+			assert.Len(t, media, 1, waID)
+		}
+	}
 }
 
 func TestWhatsAppBridgeSkipsInaccessibleEdits(t *testing.T) {
