@@ -127,7 +127,8 @@ type bridgeMessage struct {
 	RoomID     id.RoomID
 	PortalName string
 	Timestamp  time.Time
-	EditCount  int
+	// EditCount is above zero when the message has an edit to fetch.
+	EditCount int
 }
 
 // bridgeSnapshot is the bridge state one run needs, read up front.
@@ -210,8 +211,11 @@ func (b *WhatsAppBridge) snapshot(ctx context.Context, userID string, rooms []st
 	}
 	// One WhatsApp message can span several Matrix events (parts); the first
 	// part carries the message, the native importers store one row per ID.
+	// edit_count only counts edits sent from Matrix. The bridge lists the ones
+	// that came from WhatsApp in metadata.edits.
 	if err := b.each(ctx, `
-		SELECT m.id, m.mxid, m.room_id, m.room_receiver, m.timestamp, m.edit_count,
+		SELECT m.id, m.mxid, m.room_id, m.room_receiver, m.timestamp,
+		       MAX(COALESCE(m.edit_count, 0), COALESCE(json_array_length(m.metadata, '$.edits'), 0)),
 		       COALESCE(p.mxid, ''), p.name
 		FROM message m
 		JOIN portal p ON p.bridge_id = m.bridge_id AND p.id = m.room_id AND p.receiver = m.room_receiver
@@ -706,6 +710,7 @@ func (imp *whatsAppBridgeImporter) importMessage(ctx context.Context, msg bridge
 	content := evt.Content.AsMessage()
 	body := messageBody(content)
 	var edit *event.Event
+	edited := false
 	if msg.EditCount > 0 {
 		previousErrors := imp.sum.ErrorsCount
 		edit, err = imp.latestEdit(ctx, evt)
@@ -720,7 +725,10 @@ func (imp *whatsAppBridgeImporter) importMessage(ctx context.Context, msg bridge
 			return nil
 		}
 		if edit != nil {
+			original := body
 			body = editedBody(evt, edit.Content.AsMessage().NewContent)
+			// WhatsApp sends the HD copy of a photo or video as an edit.
+			edited = body != original
 		}
 	}
 	if strings.TrimSpace(body) == "" {
@@ -763,7 +771,7 @@ func (imp *whatsAppBridgeImporter) importMessage(ctx context.Context, msg bridge
 	bodyText := sql.NullString{String: body, Valid: true}
 	data := &store.MessagePersistData{
 		Message: &message, BodyText: bodyText, RawMIME: raw, RawFormat: whatsAppBridgeRawFormat,
-		PreserveLabels: true, Edited: edit != nil,
+		PreserveLabels: true, Edited: edited,
 		IndexStoredFTS: true,
 	}
 	writeExtras, err := imp.prepareExtras(ctx, msg, convID, evt, edit)
@@ -897,6 +905,10 @@ func (imp *whatsAppBridgeImporter) latestEdit(ctx context.Context, evt *event.Ev
 			}
 			content := candidate.Content.AsMessage()
 			if content.NewContent == nil || content.RelatesTo.GetReplaceID() != evt.ID || !validReplacement(evt, candidate) {
+				continue
+			}
+			if evt.Content.AsMessage().MsgType.IsMedia() && !content.NewContent.MsgType.IsMedia() {
+				// The bridge failed to fetch the HD copy and says so in a notice.
 				continue
 			}
 			if latest == nil || candidate.Timestamp > latest.Timestamp ||
