@@ -1679,6 +1679,21 @@ EXPUNGE only as hints for the existing full sync. It never changes flags, marks
 mail Seen, applies a deletion, or moves a sync cursor from a hint. Other folders
 and missed changes remain covered by polling; keep the enabled cron schedule.
 
+A hint normally syncs every folder. On a slow server with many folders, let the
+hint sync INBOX alone:
+
+```toml
+[email_push]
+imap_source_ids = [17]
+imap_inbox_only_source_ids = [17]
+```
+
+New INBOX mail is then archived without a wait for the other folders. The
+schedule still syncs every folder, and it alone records deletions, moves, and
+flag changes. Until the first complete sync has saved its folder state, a hint
+syncs every folder. Do not use this for a Gmail account connected over IMAP,
+because its messages are archived from All Mail.
+
 Startup and reconnect request catchup. Hints coalesce without replacing a queued
 manual or polling sync. Temporary connection failures retry with
 backoff; unsupported IDLE or an authentication/configuration failure stops the

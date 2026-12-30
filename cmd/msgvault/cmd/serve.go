@@ -5483,6 +5483,13 @@ func scheduledGmailAccountIdentifier(selector string, src *store.Source) string 
 // on because IMAP page tokens are numeric offsets that don't survive
 // across processes (see syncfull.go).
 func runScheduledIMAPSync(ctx context.Context, src *store.Source, s *store.Store, state *invocation) (*gmail.SyncSummary, error) {
+	return runScheduledIMAPFolderSync(ctx, src, s, state, nil)
+}
+
+// runScheduledIMAPFolderSync syncs only the named folders, or every folder when
+// folders is empty. A folder pass archives new mail but saves no mailbox
+// baseline, so the next full pass still reads its messages and reconciles them.
+func runScheduledIMAPFolderSync(ctx context.Context, src *store.Source, s *store.Store, state *invocation, folders []string) (*gmail.SyncSummary, error) {
 	if state == nil {
 		state = invocationFromContext(ctx)
 	}
@@ -5494,7 +5501,7 @@ func runScheduledIMAPSync(ctx context.Context, src *store.Source, s *store.Store
 	cfg := state.cfg
 	logger := state.logger
 	imapOpts := imapFolderStateOptions(s, src, false, cfg, logger)
-	imapOpts = append(imapOpts, imapSyncFolderFilter(ctx, s, src.Identifier, state, nil, nil),
+	imapOpts = append(imapOpts, imapSyncFolderFilter(ctx, s, src.Identifier, state, folders, nil),
 		imaplib.WithSingleTryOnLoopback())
 	apiClient, err := buildAPIClient(ctx, src, nil, nil, imapOpts...)
 	if err != nil {

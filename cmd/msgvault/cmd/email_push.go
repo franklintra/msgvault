@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +31,9 @@ var (
 	// Preserve network classification without retaining provider text or addresses.
 	errEmailPushTransient = &net.OpError{Op: "email push reconciliation", Err: errEmailPushIncomplete}
 )
+
+// imapInbox is the mailbox name that every IMAP server reserves for new mail.
+const imapInbox = "INBOX"
 
 const emailPushProviderSyncFailed = "provider synchronization failed"
 
@@ -224,7 +229,10 @@ func runEmailPushSource(ctx context.Context, src *store.Source, st *store.Store,
 	)
 	switch src.SourceType {
 	case sourceTypeIMAP:
-		summary, err = runScheduledIMAPSync(ctx, src, st, state)
+		var folders []string
+		if folders, err = emailPushIMAPFolders(state.cfg, st, src.ID); err == nil {
+			summary, err = runScheduledIMAPFolderSync(ctx, src, st, state, folders)
+		}
 	case sourceTypeGmail:
 		summary, err = runScheduledGmailSyncWithOptions(ctx, src.Identifier, src, st, getOAuthMgr, state, true)
 	default:
@@ -241,6 +249,25 @@ func runEmailPushSource(ctx context.Context, src *store.Source, st *store.Store,
 	}
 	state.recordSyncOutcome(ctx, src.SourceType, src.Identifier, err)
 	return summary, err
+}
+
+// emailPushIMAPFolders limits a hint to INBOX, the only folder IDLE watches,
+// for a source that opted in. Without a saved baseline an INBOX pass would read
+// the whole folder at every hint, so the hint then syncs every folder.
+func emailPushIMAPFolders(cfg *config.Config, st *store.Store, sourceID int64) ([]string, error) {
+	if !slices.Contains(cfg.EmailPush.IMAPInboxOnlySourceIDs, sourceID) {
+		return nil, nil
+	}
+	states, err := st.GetIMAPFolderStates(sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("load IMAP folder states: %w", err)
+	}
+	for _, state := range states {
+		if strings.EqualFold(state.Mailbox, imapInbox) {
+			return []string{imapInbox}, nil
+		}
+	}
+	return nil, nil
 }
 
 type emailInboxWatcher interface {

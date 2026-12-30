@@ -57,3 +57,10 @@ func TestEmailPushDefaultOffAndLimits(t *testing.T) {
 	requirements.NoError((EmailPushConfig{IMAPSourceIDs: []int64{1, 2, 3, 4, 5, 6, 7, 8}}).Validate())
 	requirements.Error((EmailPushConfig{IMAPSourceIDs: []int64{1, 2, 3, 4, 5, 6, 7, 8, 9}}).Validate())
 }
+
+func TestEmailPushInboxOnlyRequiresPushSource(t *testing.T) {
+	assert.NoError(t, EmailPushConfig{IMAPSourceIDs: []int64{3, 4}, IMAPInboxOnlySourceIDs: []int64{4}}.Validate())
+	for _, ids := range [][]int64{{5}, {4, 4}, {0}} {
+		assert.ErrorContains(t, EmailPushConfig{IMAPSourceIDs: []int64{3, 4}, IMAPInboxOnlySourceIDs: ids}.Validate(), "imap_inbox_only_source_ids")
+	}
+}

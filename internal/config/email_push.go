@@ -6,8 +6,11 @@ import "errors"
 // lists disable listeners. Every selected source still needs an enabled account
 // polling schedule, checked against the archive when the daemon starts.
 type EmailPushConfig struct {
-	IMAPSourceIDs []int64           `toml:"imap_source_ids"`
-	Gmail         []GmailPushConfig `toml:"gmail"`
+	IMAPSourceIDs []int64 `toml:"imap_source_ids"`
+	// IMAPInboxOnlySourceIDs names the push sources whose hints sync INBOX
+	// alone. Their schedule still syncs every folder.
+	IMAPInboxOnlySourceIDs []int64           `toml:"imap_inbox_only_source_ids"`
+	Gmail                  []GmailPushConfig `toml:"gmail"`
 }
 
 func (c EmailPushConfig) Validate() error {
@@ -20,6 +23,13 @@ func (c EmailPushConfig) Validate() error {
 			return errors.New("email_push.imap_source_ids requires unique positive source IDs")
 		}
 		seen[id] = true
+	}
+	inboxOnly := make(map[int64]bool, len(c.IMAPInboxOnlySourceIDs))
+	for _, id := range c.IMAPInboxOnlySourceIDs {
+		if !seen[id] || inboxOnly[id] {
+			return errors.New("email_push.imap_inbox_only_source_ids requires unique IDs that are also in email_push.imap_source_ids")
+		}
+		inboxOnly[id] = true
 	}
 	return ValidateGmailPushConfigs(c.Gmail)
 }
